@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback, useEffect } from 'react';
+import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,10 @@ import {
   Alert,
   Modal,
   Pressable,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  StatusBar,
 } from 'react-native';
 import {
   ArrowLeft,
@@ -17,7 +21,6 @@ import {
   CheckCircle,
   AlertCircle,
   CreditCard,
-  Heart,
   ShoppingBag,
   Gift,
   MapPin,
@@ -40,9 +43,12 @@ import {
   Package,
   Settings as SettingsIcon,
   Truck,
+  Pencil,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useNavigation } from '@react-navigation/native';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useUnreadNotifications } from '../../hooks/useUnreadNotifications';
@@ -61,10 +67,18 @@ import {
 } from '../../components/common/LocationSelectField';
 import { mergeCategories } from '../../utils/storeCategories';
 import { storeProductApi } from '../../api/storeProductApi';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { storeApi } from '../../api/storeApi';
+import { useOptionalStoreDashboard } from '../../context/StoreDashboardContext';
+import { useOptionalSellerDashboard } from '../../context/SellerDashboardContext';
+import { resolveImageUrl } from '../../utils/imageUrl';
+import { smartOrderApi } from '../../api/smartOrderApi';
+import { orderApi } from '../../api/orderApi';
+import { useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useTranslation, translateCategory, translateState, translateCity, getCreditTranslations } from '../../i18n';
+import ChangeContactModal from '../../components/common/ChangeContactModal';
+import { getContactChangeTranslations } from '../../i18n';
 
-type TabKey = 'overview' | 'addresses' | 'security' | 'store';
+type TabKey = 'overview' | 'addresses' | 'security';
 
 type Address = {
   id: string;
@@ -75,8 +89,34 @@ type Address = {
   city: string;
   state: string;
   pinCode: string;
+  apartment?: string;
   isDefault?: boolean;
 };
+
+// Same street + pin code = same address (used to avoid duplicates)
+const addrKey = (a: { street?: string; address?: string; pinCode?: string }) =>
+  `${String(a.street || a.address || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${String(a.pinCode || '').trim()}`;
+
+// State for a city name, for order addresses saved without a state
+const stateForCity = (city: string) => {
+  const c = normalizeLoc(city);
+  if (!c) return '';
+  const match = indianStates.find(s => getCities(s.isoCode).some((x: any) => normalizeLoc(x.name) === c));
+  return match ? match.name : '';
+};
+
+// Stop waiting on a slow request after `ms`
+const withTimeout = <T,>(p: Promise<T>, ms = 15000) =>
+  Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+// Mirrors the server's address validation (auth-service updateProfile)
+const isSavableAddress = (a: Address) =>
+  String(a.fullName || '').trim().length >= 2 &&
+  String(a.phone || '').replace(/\D/g, '').length === 10 &&
+  String(a.street || '').trim().length >= 3 &&
+  !!String(a.state || '').trim() &&
+  !!String(a.city || '').trim() &&
+  /^\d{6}$/.test(String(a.pinCode || '').trim());
 
 interface StoreProfile {
   name: string;
@@ -131,17 +171,35 @@ const formatDob = (iso: string) => {
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  // Under a navigator header the top inset reads 0, but the full-screen pages
+  // and sheet below cover the status bar, so they use the device's own insets.
+  const deviceTopInset = Math.max(
+    insets.top,
+    initialWindowMetrics?.insets.top ?? 0,
+    Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0,
+  );
+  const deviceBottomInset = Math.max(insets.bottom, initialWindowMetrics?.insets.bottom ?? 0);
   const navigation = useNavigation<any>();
-  const { user, updateUser, logout } = useAuth();
+  const { user, updateUser, logout, login } = useAuth();
+  const storeDash = useOptionalStoreDashboard();
+  const sellerDash = useOptionalSellerDashboard();
+  const dashboardStore = storeDash?.store || sellerDash?.store || null;
+  const refreshDashboard = storeDash?.refresh || sellerDash?.refresh;
+  const [storeInfo, setStoreInfo] = useState<{ _id: string; logo?: string | null } | null>(
+    dashboardStore?._id ? { _id: dashboardStore._id, logo: dashboardStore.logo || null } : null,
+  );
   const { isDark } = useTheme();
   const { t, language } = useTranslation();
   const cr = useMemo(() => getCreditTranslations(language), [language]);
   const { unreadCount } = useUnreadNotifications();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [editOpen, setEditOpen] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [openSection, setOpenSection] = useState<Exclude<TabKey, 'overview'> | null>(null);
   const [saving, setSaving] = useState(false);
   const [categories, setCategories] = useState<any[]>([]);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [changeContactOpen, setChangeContactOpen] = useState(false);
   const [feedbackModal, setFeedbackModal] = useState<{
     visible: boolean;
     type: 'success' | 'error';
@@ -249,6 +307,201 @@ export default function ProfileScreen() {
   }, [user, initialForm]);
 
   useEffect(() => {
+    if (dashboardStore?._id) {
+      setStoreInfo({ _id: dashboardStore._id, logo: dashboardStore.logo || null });
+    }
+  }, [dashboardStore?._id, dashboardStore?.logo]);
+
+  // Show the address given at store creation in the Addresses tab
+  const profileLoaded = !!initialForm;
+  useEffect(() => {
+    if (!profileLoaded) return;
+    if (!['store_owner', 'whole_saler', 'wholesaler', 'home_business', 'home_seller'].includes(user?.role || '')) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await storeApi.getMyStore();
+        const store = res.data?.data;
+        const storeAddr = store?.address || {};
+        if (cancelled || !store) return;
+        setStoreInfo({ _id: store._id, logo: store.logo || null });
+        const norm = (v: any) => String(v || '').trim().toLowerCase();
+        const withStoreAddress = <T extends { profileData: ProfileData }>(prev: T): T => {
+          const existing: Address[] = prev.profileData.addresses || [];
+          if (prev.profileData.storeAddressRemoved || !storeAddr.street) return prev;
+          const alreadyListed = existing.some(
+            a =>
+              a.id === 'store-address' ||
+              (norm(a.street) === norm(storeAddr.street) && norm(a.pinCode) === norm(storeAddr.pinCode)),
+          );
+          if (alreadyListed) return prev;
+          const storeAddress: Address = {
+            id: 'store-address',
+            label: 'Store',
+            fullName: store.ownerName || '',
+            phone: String(store.phone || '').replace(/\D/g, ''),
+            street: storeAddr.street || '',
+            city: storeAddr.city || '',
+            state: storeAddr.state || '',
+            pinCode: storeAddr.pinCode || '',
+            isDefault: !existing.some(a => a.isDefault),
+          };
+          return { ...prev, profileData: { ...prev.profileData, addresses: [storeAddress, ...existing] } };
+        };
+        // Prefill the Store tab with the details given at store creation
+        const withStoreDetails = <T extends { profileData: ProfileData }>(prev: T): T => {
+          const sp: any = prev.profileData.storeProfile || {};
+          const bd: any = prev.profileData.businessDetails || {};
+          return {
+            ...prev,
+            profileData: {
+              ...prev.profileData,
+              storeProfile: {
+                ...sp,
+                name: store.name || sp.name || '',
+                category: store.category || sp.category || '',
+                address:
+                  [storeAddr.street, storeAddr.city, storeAddr.state, storeAddr.pinCode]
+                    .filter(Boolean)
+                    .join(', ') || sp.address || '',
+                workingHours: store.workingHours || sp.workingHours || '',
+                deliveryRadius: store.deliveryRadius ? String(store.deliveryRadius) : sp.deliveryRadius || '',
+                description: store.description || sp.description || '',
+              },
+              businessDetails: {
+                ...bd,
+                fssai: store.fssai || store.businessDetails?.fssaiNumber || bd.fssai || '',
+                gst: store.gstin || store.businessDetails?.gstin || bd.gst || '',
+                pan: store.pan || store.businessDetails?.pan || bd.pan || '',
+              },
+            },
+          };
+        };
+        setForm(prev => withStoreAddress(withStoreDetails(prev)));
+        setInitialForm(prev => (prev ? withStoreAddress(withStoreDetails(prev)) : prev));
+      } catch (err) {
+        console.log(err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [profileLoaded, user?.role]);
+
+  // Keep the Addresses list in step with the account (e.g. an address saved
+  // at checkout) and add the delivery addresses used on past orders. An
+  // address the user deleted is remembered in removedAddressKeys so an old
+  // order does not bring it back.
+  const formRef = useRef(form);
+  formRef.current = form;
+  const updateUserRef = useRef(updateUser);
+  updateUserRef.current = updateUser;
+  const userId = user?._id;
+  const userEmail = user?.email || '';
+  useFocusEffect(
+    useCallback(() => {
+      if (!profileLoaded || !userId) return;
+      let cancelled = false;
+      (async () => {
+        const [profileRes, smartRes, legacyRes] = await Promise.allSettled([
+          withTimeout(authApi.getProfile()),
+          withTimeout(smartOrderApi.getMyOrders(userId, userEmail)),
+          withTimeout(orderApi.getMyOrders(userId, userEmail)),
+        ]);
+        if (cancelled) return;
+        const fresh: any = profileRes.status === 'fulfilled' ? profileRes.value?.data?.data : null;
+        const serverList: Address[] | null = Array.isArray(fresh?.profileData?.addresses)
+          ? fresh.profileData.addresses
+          : null;
+        const removedKeys = new Set<string>([
+          ...((formRef.current.profileData.removedAddressKeys as string[]) || []),
+          ...((fresh?.profileData?.removedAddressKeys as string[]) || []),
+        ]);
+        const orders: any[] = [smartRes, legacyRes]
+          .flatMap(r =>
+            r.status === 'fulfilled' && Array.isArray(r.value?.data?.data) ? r.value.data.data : [],
+          )
+          .sort(
+            (a, b) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime(),
+          );
+        const fallbackName = String(fresh?.fullname || formRef.current.fullname || '').trim();
+        const fallbackPhone = String(fresh?.mobilenumber || formRef.current.mobilenumber || '')
+          .replace(/\D/g, '')
+          .slice(-10);
+        const fromOrders: Address[] = [];
+        orders.forEach((o, i) => {
+          const s = o?.shippingAddress;
+          if (!s || typeof s !== 'object') return;
+          const street = String(s.address || s.street || '').trim();
+          const city = String(s.city || '').trim();
+          const state = String(s.state || '').trim() || stateForCity(city);
+          const pinCode = String(s.pinCode || s.pincode || '').trim();
+          const fullName =
+            String([s.firstName, s.lastName].filter(Boolean).join(' ') || s.fullName || o.customerName || '').trim() ||
+            fallbackName;
+          const phone =
+            String(s.phone || o.customerPhone || '').replace(/\D/g, '').slice(-10) || fallbackPhone;
+          const candidate: Address = {
+            id: `addr_order_${Date.now()}_${i}`,
+            label: 'Home',
+            fullName,
+            phone,
+            street,
+            apartment: String(s.apartment || '').trim(),
+            city,
+            state,
+            pinCode,
+          };
+          if (isSavableAddress(candidate)) fromOrders.push(candidate);
+        });
+
+        const merge = (local: Address[]) => {
+          const base: Address[] = serverList ? [...serverList] : [...local];
+          // Keep the store address, which is shown from the store record and may not be saved yet
+          local.forEach(a => {
+            if (a.id === 'store-address' && !base.some(b => b.id === a.id || addrKey(b) === addrKey(a))) {
+              base.unshift(a);
+            }
+          });
+          const seen = new Set(base.map(addrKey));
+          const extra = fromOrders.filter(a => {
+            const k = addrKey(a);
+            if (seen.has(k) || removedKeys.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          if (extra.length && !base.some(a => a.isDefault)) extra[0] = { ...extra[0], isDefault: true };
+          return { list: [...base, ...extra], extra };
+        };
+        const apply = <T extends { profileData: ProfileData }>(prev: T): T => ({
+          ...prev,
+          profileData: { ...prev.profileData, addresses: merge(prev.profileData.addresses || []).list },
+        });
+        setForm(prev => apply(prev));
+        setInitialForm(prev => (prev ? apply(prev) : prev));
+
+        const { list, extra } = merge(formRef.current.profileData.addresses || []);
+        if (extra.length === 0) return;
+        // Save them to the account so checkout offers them as saved addresses too
+        const savable = list.filter(isSavableAddress);
+        try {
+          await authApi.updateProfile({ addresses: savable });
+          if (!cancelled) {
+            await updateUserRef.current({
+              profileData: { ...(fresh?.profileData || formRef.current.profileData), addresses: savable },
+            } as any);
+          }
+        } catch (err) {
+          console.log(err);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [profileLoaded, userId, userEmail]),
+  );
+
+  useEffect(() => {
     navigation.setOptions({
       title: t('common.myProfile') || 'Profile',
     });
@@ -349,21 +602,28 @@ export default function ProfileScreen() {
   const handleDraftCitySelect = async (cityName: string) => {
     setAddressDraft(prev => ({ ...prev, city: cityName }));
     if (!cityName) return;
-    const pin = await lookupPincode(cityName);
+    const pin = await lookupPincode(cityName, addressDraft.state);
     if (pin) setAddressDraft(prev => ({ ...prev, pinCode: pin }));
   };
 
-  const tabs = useMemo<{ id: TabKey; label: string }[]>(() => {
-    const base: { id: TabKey; label: string }[] = [
-      { id: 'overview', label: t('profile.overviewTab') },
-      { id: 'addresses', label: t('profile.addressesTab') },
-      { id: 'security', label: t('profile.securityTab') },
-    ];
-    if (['store_owner', 'whole_saler', 'wholesaler', 'home_business', 'home_seller'].includes(user?.role || '')) {
-      base.push({ id: 'store', label: t('profile.storeTab') });
-    }
-    return base;
-  }, [user?.role, t]);
+  const isStoreRole = ['store_owner', 'whole_saler', 'wholesaler', 'home_business', 'home_seller'].includes(user?.role || '');
+
+  // t() returns the key itself when a translation is missing
+  const tr = useCallback(
+    (key: string, fallback: string) => {
+      const v = t(key);
+      return v && v !== key && v !== key.split('.').pop() ? v : fallback;
+    },
+    [t],
+  );
+
+  const sectionTitles: Record<Exclude<TabKey, 'overview'>, string> = {
+    addresses: t('profile.addressesTab'),
+    security: t('profile.securityTab'),
+  };
+
+  const savedAddresses: Address[] = form.profileData.addresses || [];
+  const defaultCity = (savedAddresses.find(a => a.isDefault) || savedAddresses[0])?.city || '';
 
   const genderOptions = useMemo(() => [
     { key: 'male', label: t('profile.genderMale') },
@@ -463,8 +723,9 @@ export default function ProfileScreen() {
     return false;
   };
 
-  const saveProfile = async (nextForm?: typeof form) => {
+  const saveProfile = async (nextForm?: typeof form): Promise<boolean> => {
     setSaving(true);
+    let ok = false;
     try {
       const payload = nextForm || form;
       await authApi.updateProfile(payload);
@@ -476,6 +737,7 @@ export default function ProfileScreen() {
         title: 'Profile Updated',
         message: 'Your profile details and changes have been saved successfully.',
       });
+      ok = true;
     } catch (error: any) {
       setFeedbackModal({
         visible: true,
@@ -486,9 +748,10 @@ export default function ProfileScreen() {
     } finally {
       setSaving(false);
     }
+    return ok;
   };
 
-  const handleSaveProfileClicked = async () => {
+  const handleSaveProfileClicked = async (): Promise<boolean> => {
     if (!isProfileDirty()) {
       setFeedbackModal({
         visible: true,
@@ -496,7 +759,7 @@ export default function ProfileScreen() {
         title: 'No Changes',
         message: 'No changes have been made to your profile details.',
       });
-      return;
+      return false;
     }
 
     const errors = validatePersonalDetails();
@@ -508,10 +771,101 @@ export default function ProfileScreen() {
         title: 'Validation Error',
         message: 'Please fix the highlighted errors before saving.',
       });
-      return;
+      return false;
     }
 
-    await saveProfile(form);
+    return saveProfile(form);
+  };
+
+  // Profile photo: picked from the gallery, kept small (auth-service accepts
+  // request bodies up to 100 KB) and saved straight away, like the website.
+  const handlePickAvatar = async () => {
+    if (avatarUploading) return;
+    try {
+      const res = await launchImageLibrary({
+        mediaType: 'photo',
+        includeBase64: true,
+        maxWidth: 320,
+        maxHeight: 320,
+        quality: 0.6,
+        selectionLimit: 1,
+      });
+      if (res.didCancel) return;
+      const asset = res.assets?.[0];
+      if (res.errorCode || !asset?.base64) {
+        throw new Error(res.errorMessage || 'Could not read the selected image.');
+      }
+      const avatar = `data:${asset.type || 'image/jpeg'};base64,${asset.base64}`;
+      if (avatar.length > 90000) {
+        setFeedbackModal({
+          visible: true,
+          type: 'error',
+          title: 'Image Too Large',
+          message: 'Please choose a smaller photo.',
+        });
+        return;
+      }
+      setAvatarUploading(true);
+      const effectiveStoreId = storeInfo?._id || dashboardStore?._id || null;
+      if (effectiveStoreId && asset.uri) {
+        const fd = new FormData();
+        const uri = Platform.OS === 'android' ? asset.uri : asset.uri.replace('file://', '');
+        const type = asset.type || 'image/jpeg';
+        const name =
+          asset.fileName ||
+          `store_logo_${Date.now()}.${type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg'}`;
+        fd.append('logo', { uri, type, name } as any);
+        const storeRes = await storeApi.update(effectiveStoreId, fd);
+        const updatedLogo = storeRes.data?.data?.logo || null;
+        if (updatedLogo) {
+          setStoreInfo({ _id: effectiveStoreId, logo: updatedLogo });
+        }
+        refreshDashboard?.();
+      }
+      await authApi.updateProfile({ avatar });
+      await updateUser({ avatar } as any);
+      setForm(prev => ({ ...prev, avatar }));
+      setInitialForm(prev => (prev ? { ...prev, avatar } : prev));
+      setFeedbackModal({
+        visible: true,
+        type: 'success',
+        title: 'Photo Updated',
+        message: effectiveStoreId
+          ? 'Your profile photo and store logo have been updated.'
+          : 'Your profile photo has been updated.',
+      });
+    } catch (error: any) {
+      setFeedbackModal({
+        visible: true,
+        type: 'error',
+        title: 'Upload Failed',
+        message: error?.response?.data?.message || error?.message || 'Unable to update your photo. Please try again.',
+      });
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  // Closing the editor without saving puts the personal details back
+  const closeEditProfile = () => {
+    if (initialForm) {
+      setForm(prev => ({
+        ...prev,
+        fullname: initialForm.fullname,
+        mobilenumber: initialForm.mobilenumber,
+        dob: initialForm.dob,
+        gender: initialForm.gender,
+        avatar: initialForm.avatar,
+      }));
+    }
+    setFieldErrors({});
+    setShowDobPicker(false);
+    setEditOpen(false);
+  };
+
+  const handleEditProfileSave = async () => {
+    const ok = await handleSaveProfileClicked();
+    if (ok) setEditOpen(false);
   };
 
   const handlePasswordChange = async () => {
@@ -525,10 +879,14 @@ export default function ProfileScreen() {
       return;
     }
     try {
-      await authApi.changePassword(
+      const pwRes = await authApi.changePassword(
         security.currentPassword,
         security.newPassword,
       );
+      // Other sessions were revoked server-side; keep this device signed in
+      // with the rotated token returned by the API.
+      const rotated = pwRes?.data?.data?.token;
+      if (rotated && user) await login(user, rotated);
       setFeedbackModal({
         visible: true,
         type: 'success',
@@ -552,7 +910,7 @@ export default function ProfileScreen() {
 
   if (!user) {
     return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View style={styles.container}>
         <ScrollView contentContainerStyle={{ padding: Spacing.lg }}>
           <View style={styles.guestContainer}>
             <View style={styles.guestAvatar}>
@@ -617,7 +975,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={styles.container}>
       <ScrollView
         contentContainerStyle={{
           padding: Spacing.lg,
@@ -626,70 +984,84 @@ export default function ProfileScreen() {
       >
         <View style={styles.headerRow}>
           <Text style={styles.heading}>{t('profile.myProfileTitle')}</Text>
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.notifBtn}
-              onPress={() => navigation.navigate('Notifications')}
-              activeOpacity={0.7}
-              accessibilityLabel="Notifications"
-            >
-              <Bell size={18} color={isDark ? '#FFFFFF' : CustomerColors.black} />
-              {unreadCount > 0 && (
-                <View style={styles.notifBadge}>
-                  <Text style={styles.notifBadgeText}>
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.saveBtn}
-              onPress={() => handleSaveProfileClicked()}
-              activeOpacity={0.8}
-            >
-              <Save size={15} color="#fff" />
-              <Text style={styles.saveBtnText}>
-                {saving ? t('profile.savingBtn') : t('common.save')}
-              </Text>
-            </TouchableOpacity>
-          </View>
         </View>
 
         <View style={styles.profileCard}>
-          <View style={styles.avatarRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {(form.fullname || user?.email || 'U')
-                  .slice(0, 2)
-                  .toUpperCase()}
-              </Text>
+          <View style={styles.profileTopRow}>
+            <View>
+              <View style={styles.avatarMd}>
+                {(() => {
+                  const storeLogoUri = resolveImageUrl(storeInfo?.logo ?? dashboardStore?.logo);
+                  const displayUri =
+                    storeLogoUri || (/^(https?:|data:image)/i.test(form.avatar || '') ? form.avatar : undefined);
+                  return displayUri ? (
+                    <Image source={{ uri: displayUri }} style={styles.avatarMdImg} />
+                  ) : (
+                    <Text style={styles.avatarMdText}>
+                      {(form.fullname || user?.email || 'U')
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </Text>
+                  );
+                })()}
+              </View>
+              <TouchableOpacity
+                style={styles.avatarEditBtn}
+                onPress={handlePickAvatar}
+                disabled={avatarUploading}
+                activeOpacity={0.8}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityLabel="Change profile photo"
+              >
+                {avatarUploading ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Camera size={13} color="#FFFFFF" />
+                )}
+              </TouchableOpacity>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.avatarName}>
+            <View style={styles.profileInfo}>
+              <Text style={styles.profileName} numberOfLines={1}>
                 {form.fullname || 'Your Name'}
               </Text>
-              <Text style={styles.avatarEmail}>{user?.email}</Text>
-              <View style={styles.verifiedPill}>
-                <CheckCircle size={10} color={CustomerColors.success} />
-                <Text style={styles.verifiedPillText}>
-                  {user?.isEmailVerified === false
-                    ? t('profile.verifyEmailPrompt')
-                    : t('profile.verifiedBadge')}
-                </Text>
+              <Text style={styles.profileEmail} numberOfLines={1}>
+                {user?.email}
+              </Text>
+              <View style={styles.profileMetaRow}>
+                <View style={[styles.verifiedPill, { marginTop: 0 }]}>
+                  <CheckCircle size={10} color={CustomerColors.success} />
+                  <Text style={styles.verifiedPillText}>
+                    {user?.isEmailVerified === false
+                      ? t('profile.verifyEmailPrompt')
+                      : t('profile.verifiedBadge')}
+                  </Text>
+                </View>
+                {defaultCity ? (
+                  <>
+                    <Text style={styles.profileMetaText}>•</Text>
+                    <MapPin size={11} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+                    <Text style={styles.profileMetaText} numberOfLines={1}>
+                      {translateCity(defaultCity, language)}
+                    </Text>
+                  </>
+                ) : null}
               </View>
             </View>
-            {/* Logout button inside avatar card */}
-            <TouchableOpacity
-              style={styles.logoutBtn}
-              onPress={() => setLogoutModalOpen(true)}
-            >
-              <LogOut size={16} color={CustomerColors.primary} />
-              <Text style={styles.logoutBtnText}>{t('common.signOut')}</Text>
-            </TouchableOpacity>
           </View>
+          <TouchableOpacity
+            style={styles.editProfileBtn}
+            onPress={() => setEditOpen(true)}
+            activeOpacity={0.85}
+          >
+            <Pencil size={15} color="#FFFFFF" />
+            <Text style={styles.editProfileBtnText}>
+              {tr('profile.editProfileBtn', 'Edit Profile')}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* ── Quick Actions / Shortcuts (matches web UserAvatarMenu) ── */}
+        <Text style={styles.groupHeading}>{tr('profile.groupActivity', 'My Activity')}</Text>
         <View style={styles.quickMenuCard}>
           {!(
             user?.role === 'whole_saler' ||
@@ -738,10 +1110,13 @@ export default function ProfileScreen() {
                 <ChevronRight size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
               </TouchableOpacity>
 
-              <View style={styles.quickMenuDivider} />
+              {user?.role !== 'store_owner' && (
+                <View style={styles.quickMenuDivider} />
+              )}
             </>
           )}
 
+          {user?.role !== 'store_owner' && (
           <TouchableOpacity
             style={styles.quickMenuItem}
             onPress={() => navigation.navigate('MyCredit')}
@@ -756,20 +1131,31 @@ export default function ProfileScreen() {
             </View>
             <ChevronRight size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
           </TouchableOpacity>
+          )}
 
-          <View style={styles.quickMenuDivider} />
+        </View>
 
+        {/* ── Account: addresses, security, store ── */}
+        <Text style={styles.groupHeading}>{tr('profile.groupAccount', 'Account')}</Text>
+        <View style={styles.quickMenuCard}>
           <TouchableOpacity
             style={styles.quickMenuItem}
-            onPress={() => navigation.navigate('Wishlist')}
+            onPress={() => setOpenSection('addresses')}
             activeOpacity={0.7}
           >
-            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? '#500724' : '#FDF2F8' }]}>
-              <Heart size={18} color="#DB2777" />
+            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? '#042F2E' : '#F0FDFA' }]}>
+              <MapPin size={18} color="#0D9488" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.quickMenuTitle}>{t('profile.quickWishlistTitle')}</Text>
-              <Text style={styles.quickMenuSub}>{t('profile.quickWishlistSub')}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.quickMenuTitle}>{t('profile.addressesTab')}</Text>
+                {savedAddresses.length > 0 && (
+                  <View style={styles.countBadge}>
+                    <Text style={styles.countBadgeText}>{savedAddresses.length}</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={styles.quickMenuSub}>{tr('profile.quickAddressesSub', 'Saved delivery addresses, including ones from your orders')}</Text>
             </View>
             <ChevronRight size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
           </TouchableOpacity>
@@ -778,182 +1164,101 @@ export default function ProfileScreen() {
 
           <TouchableOpacity
             style={styles.quickMenuItem}
-            onPress={() => navigation.navigate('Settings')}
+            onPress={() => setOpenSection('security')}
             activeOpacity={0.7}
           >
-            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? '#1F2937' : '#F3F4F6' }]}>
-              <SettingsIcon size={18} color={isDark ? '#9CA3AF' : '#4B5563'} />
+            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? '#450A0A' : '#FEF2F2' }]}>
+              <Shield size={18} color="#DC2626" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.quickMenuTitle}>{t('profile.quickSettingsTitle')}</Text>
-              <Text style={styles.quickMenuSub}>{t('profile.quickSettingsSub')}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.quickMenuTitle}>{t('profile.securityTab')}</Text>
+              </View>
+              <Text style={styles.quickMenuSub}>{tr('profile.quickSecuritySub', 'Change password and sign out of all devices')}</Text>
             </View>
             <ChevronRight size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
           </TouchableOpacity>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabBar}
+        <Text style={styles.groupHeading}>{tr('profile.groupPreferences', 'Preferences')}</Text>
+        <View style={styles.quickMenuCard}>
+          <TouchableOpacity
+            style={styles.quickMenuItem}
+            onPress={() => navigation.navigate('Settings', { initialTab: 'preferences', single: true })}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? '#1F2937' : '#F3F4F6' }]}>
+              <SlidersHorizontal size={18} color={isDark ? '#9CA3AF' : '#4B5563'} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.quickMenuTitle}>{t('profile.preferencesTab') || 'Preferences'}</Text>
+              <Text style={styles.quickMenuSub}>{tr('profile.quickPreferencesSub', 'Dark mode, language, currency and newsletter')}</Text>
+            </View>
+            <ChevronRight size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+          </TouchableOpacity>
+
+          <View style={styles.quickMenuDivider} />
+
+          <TouchableOpacity
+            style={styles.quickMenuItem}
+            onPress={() => navigation.navigate('Settings', { initialTab: 'notifications', single: true })}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? '#082F49' : '#F0F9FF' }]}>
+              <Bell size={18} color="#0284C7" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.quickMenuTitle}>{t('profile.notificationsTab') || 'Notifications'}</Text>
+              <Text style={styles.quickMenuSub}>{tr('profile.quickNotificationsSub', 'Choose which updates you receive')}</Text>
+            </View>
+            <ChevronRight size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.quickMenuCard}>
+          <TouchableOpacity
+            style={styles.quickMenuItem}
+            onPress={() => setLogoutModalOpen(true)}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.quickMenuIcon, { backgroundColor: isDark ? 'rgba(255, 0, 0, 0.15)' : '#FFF5F5' }]}>
+              <LogOut size={18} color={CustomerColors.primary} />
+            </View>
+            <Text style={[styles.quickMenuTitle, { flex: 1, color: CustomerColors.primary }]}>
+              {t('common.signOut')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+
+      {/* ── Addresses / Security / Store: full pages over the profile ── */}
+      <Modal
+        visible={openSection !== null}
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setOpenSection(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.pageContainer}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {tabs.map(tab => (
+          <View style={[styles.pageHeader, { paddingTop: deviceTopInset }]}>
             <TouchableOpacity
-              key={tab.id}
-              style={[styles.tab, activeTab === tab.id && styles.tabActive]}
-              onPress={() => setActiveTab(tab.id)}
+              style={styles.pageBackBtn}
+              onPress={() => setOpenSection(null)}
+              accessibilityLabel="Back"
             >
-              <Text
-                style={[
-                  styles.tabText,
-                  activeTab === tab.id && styles.tabTextActive,
-                ]}
-              >
-                {tab.label}
-              </Text>
+              <ArrowLeft size={20} color={isDark ? '#F9FAFB' : CustomerColors.black} />
             </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {activeTab === 'overview' && (
-          <View style={styles.cardSection}>
-            <Text style={styles.sectionTitle}>{t('profile.personalDetailsTitle')}</Text>
-            <TextInput
-              style={[styles.input, fieldErrors.fullname && styles.inputError]}
-              value={form.fullname}
-              placeholder={t('profile.fullNameLabel')}
-              placeholderTextColor="#9CA3AF"
-              onChangeText={value => {
-                setForm(prev => ({ ...prev, fullname: value }));
-                if (fieldErrors.fullname) setFieldErrors(prev => ({ ...prev, fullname: '' }));
-              }}
-            />
-            {fieldErrors.fullname ? (
-              <Text style={styles.errorText}>{fieldErrors.fullname}</Text>
-            ) : null}
-
-            <TextInput
-              style={[styles.input, fieldErrors.email && styles.inputError]}
-              value={form.email}
-              placeholder={t('profile.emailLabel')}
-              placeholderTextColor="#9CA3AF"
-              keyboardType="email-address"
-              onChangeText={value => {
-                setForm(prev => ({ ...prev, email: value }));
-                if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: '' }));
-              }}
-            />
-            {fieldErrors.email ? (
-              <Text style={styles.errorText}>{fieldErrors.email}</Text>
-            ) : null}
-
-            <TextInput
-              style={[styles.input, fieldErrors.mobilenumber && styles.inputError]}
-              value={form.mobilenumber}
-              placeholder={t('profile.mobileNumberLabel')}
-              placeholderTextColor="#9CA3AF"
-              keyboardType="phone-pad"
-              onChangeText={value => {
-                setForm(prev => ({ ...prev, mobilenumber: value }));
-                if (fieldErrors.mobilenumber) setFieldErrors(prev => ({ ...prev, mobilenumber: '' }));
-              }}
-            />
-            {fieldErrors.mobilenumber ? (
-              <Text style={styles.errorText}>{fieldErrors.mobilenumber}</Text>
-            ) : null}
-
-            {/* Date of birth — calendar picker */}
-            <TouchableOpacity
-              style={[styles.input, styles.dobInput, fieldErrors.dob && styles.inputError]}
-              onPress={() => setShowDobPicker(true)}
-            >
-              <Text style={form.dob ? styles.dobValue : styles.dobPlaceholder}>
-                {form.dob ? formatDob(form.dob) : t('profile.dobLabel')}
-              </Text>
-              <Calendar size={16} color={isDark ? '#F9FAFB' : CustomerColors.textSecondary} />
-            </TouchableOpacity>
-            {fieldErrors.dob ? (
-              <Text style={styles.errorText}>{fieldErrors.dob}</Text>
-            ) : null}
-
-            {showDobPicker && (
-              <DateTimePicker
-                value={
-                  form.dob && !isNaN(new Date(form.dob).getTime())
-                    ? new Date(form.dob)
-                    : new Date(2000, 0, 1)
-                }
-                mode="date"
-                display="default"
-                maximumDate={new Date()}
-                onChange={(event, selectedDate) => {
-                  setShowDobPicker(false);
-                  if (event.type === 'set' && selectedDate) {
-                    const iso = selectedDate.toISOString().slice(0, 10); // YYYY-MM-DD
-                    setForm(prev => ({ ...prev, dob: iso }));
-                    if (fieldErrors.dob) setFieldErrors(prev => ({ ...prev, dob: '' }));
-                  }
-                }}
-              />
-            )}
-
-            {/* Gender — select field */}
-            <TouchableOpacity
-              style={[styles.input, styles.dobInput]}
-              onPress={() => setShowGenderModal(true)}
-            >
-              <Text style={form.gender ? styles.dobValue : styles.dobPlaceholder}>
-                {genderOptions.find(g => g.key === form.gender)?.label || form.gender || t('profile.genderLabel')}
-              </Text>
-              <ChevronDown size={16} color={isDark ? '#F9FAFB' : CustomerColors.textSecondary} />
-            </TouchableOpacity>
-
-            <Modal
-              visible={showGenderModal}
-              transparent
-              animationType="fade"
-              onRequestClose={() => setShowGenderModal(false)}
-            >
-              <TouchableOpacity
-                style={styles.genderModalOverlay}
-                activeOpacity={1}
-                onPress={() => setShowGenderModal(false)}
-              >
-                <View style={styles.genderModalSheet} onStartShouldSetResponder={() => true}>
-                  <View style={styles.genderModalHeader}>
-                    <Text style={styles.genderModalTitle}>{t('profile.selectGenderPlaceholder')}</Text>
-                    <TouchableOpacity onPress={() => setShowGenderModal(false)}>
-                      <X size={20} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
-                    </TouchableOpacity>
-                  </View>
-                  <View>
-                    {genderOptions.map(item => (
-                      <TouchableOpacity
-                        key={item.key}
-                        style={styles.genderModalItem}
-                        onPress={() => {
-                          setForm(prev => ({ ...prev, gender: item.key }));
-                          setShowGenderModal(false);
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.genderModalItemText,
-                            item.key === form.gender && styles.genderModalItemTextActive,
-                          ]}
-                        >
-                          {item.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              </TouchableOpacity>
-            </Modal>
+            <Text style={styles.pageTitle} numberOfLines={1}>
+              {openSection ? sectionTitles[openSection] : ''}
+            </Text>
           </View>
-        )}
-
-        {activeTab === 'addresses' && (
+          <ScrollView
+            contentContainerStyle={{ padding: Spacing.lg, paddingBottom: deviceBottomInset + Spacing.xxl }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {openSection === 'addresses' && (
           <View style={styles.cardSection}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>{t('profile.savedAddressesTitle')}</Text>
@@ -1067,8 +1372,10 @@ export default function ProfileScreen() {
                   value={addressDraft.pinCode}
                   placeholder={t('profile.pinCodeLabel')}
                   placeholderTextColor="#9CA3AF"
+                  keyboardType="number-pad"
+                  maxLength={6}
                   onChangeText={value => {
-                    setAddressDraft(prev => ({ ...prev, pinCode: value }));
+                    setAddressDraft(prev => ({ ...prev, pinCode: value.replace(/\D/g, '').slice(0, 6) }));
                     if (addressErrors.pinCode) setAddressErrors(prev => ({ ...prev, pinCode: '' }));
                   }}
                 />
@@ -1146,6 +1453,11 @@ export default function ProfileScreen() {
                 </View>
               </View>
             )}
+            {!addressEditorOpen && savedAddresses.length === 0 && (
+              <Text style={styles.addressText}>
+                {tr('profile.noSavedAddresses', 'No saved addresses yet. Tap + to add one.')}
+              </Text>
+            )}
             {(form.profileData.addresses || []).map((item: Address) => (
               <View key={item.id} style={styles.addressCard}>
                 <View style={{ flex: 1 }}>
@@ -1154,7 +1466,7 @@ export default function ProfileScreen() {
                     {item.fullName} · {item.phone}
                   </Text>
                   <Text style={styles.addressText}>
-                    {item.street}, {translateCity(item.city, language)}, {translateState(item.state, language)} - {item.pinCode}
+                    {[item.street, item.apartment].filter(Boolean).join(', ')}, {translateCity(item.city, language)}, {translateState(item.state, language)} - {item.pinCode}
                   </Text>
                 </View>
                 <View style={styles.inlineRow}>
@@ -1200,6 +1512,10 @@ export default function ProfileScreen() {
                       const nextProfileData = {
                         ...form.profileData,
                         addresses,
+                        ...(item.id === 'store-address' ? { storeAddressRemoved: true } : {}),
+                        removedAddressKeys: Array.from(
+                          new Set([...(form.profileData.removedAddressKeys || []), addrKey(item)]),
+                        ),
                       };
                       setForm(prev => ({
                         ...prev,
@@ -1214,9 +1530,8 @@ export default function ProfileScreen() {
               </View>
             ))}
           </View>
-        )}
-
-        {activeTab === 'security' && (
+            )}
+            {openSection === 'security' && (
           <View style={styles.cardSection}>
             <Text style={styles.sectionTitle}>{t('profile.securityTitle')}</Text>
             {[
@@ -1297,246 +1612,243 @@ export default function ProfileScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-        )}
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
 
-        {activeTab === 'store' && (
-          <View style={styles.cardSection}>
-            <Text style={styles.sectionTitle}>{t('profile.storeProfileTitle')}</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Store name"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.storeProfile?.name || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    storeProfile: {
-                      ...(prev.profileData.storeProfile || {}),
-                      name: value,
-                    },
-                  },
-                }))
-              }
-            />
-
-            {/* Category — dropdown */}
-            <LocationSelectField
-              label={t('common.categories') || 'Category'}
-              value={form.profileData.storeProfile?.category || ''}
-              placeholder={t('store.selectCategoryPlaceholder') || 'Select Category'}
-              options={categoryOptions}
-  onSelect={key =>
-    setForm(prev => ({
-      ...prev,
-      profileData: {
-        ...prev.profileData,
-        storeProfile: {
-          ...(prev.profileData.storeProfile || {}),
-          category: key,
-        },
-      },
-    }))
-  }
-/>
-
-            {/* FSSAI — only for Food & Beverages */}
-{form.profileData.storeProfile?.category === 'Food & Beverages' && (
-  <TextInput
-    style={styles.input}
-    placeholder="FSSAI License Number"
-    placeholderTextColor="#9CA3AF"
-    keyboardType="number-pad"
-    maxLength={14}
-    value={form.profileData.businessDetails?.fssai || ''}
-    onChangeText={value =>
-      setForm(prev => ({
-        ...prev,
-        profileData: {
-          ...prev.profileData,
-          businessDetails: {
-            ...(prev.profileData.businessDetails || {}),
-            fssai: value,
-          },
-        },
-      }))
-    }
-  />
-)}
-
-            <TextInput
-              style={styles.input}
-              placeholder="Address"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.storeProfile?.address || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    storeProfile: {
-                      ...(prev.profileData.storeProfile || {}),
-                      address: value,
-                    },
-                  },
-                }))
-              }
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Working hours"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.storeProfile?.workingHours || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    storeProfile: {
-                      ...(prev.profileData.storeProfile || {}),
-                      workingHours: value,
-                    },
-                  },
-                }))
-              }
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Delivery radius"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.storeProfile?.deliveryRadius || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    storeProfile: {
-                      ...(prev.profileData.storeProfile || {}),
-                      deliveryRadius: value,
-                    },
-                  },
-                }))
-              }
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Minimum order"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.storeProfile?.minimumOrderAmount || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    storeProfile: {
-                      ...(prev.profileData.storeProfile || {}),
-                      minimumOrderAmount: value,
-                    },
-                  },
-                }))
-              }
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="UPI ID"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.upiId || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: { ...prev.profileData, upiId: value },
-                }))
-              }
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="GST"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.businessDetails?.gst || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    businessDetails: {
-                      ...(prev.profileData.businessDetails || {}),
-                      gst: value,
-                    },
-                  },
-                }))
-              }
-            />
-
-            {/* PAN Card Number */}
-            <TextInput
-              style={styles.input}
-              placeholder="PAN Card Number"
-              placeholderTextColor="#9CA3AF"
-              autoCapitalize="characters"
-              maxLength={10}
-              value={form.profileData.businessDetails?.pan || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    businessDetails: {
-                      ...(prev.profileData.businessDetails || {}),
-                      pan: value.toUpperCase(),
-                    },
-                  },
-                }))
-              }
-            />
-
-            <TextInput
-              style={styles.input}
-              placeholder="License"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.businessDetails?.license || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    businessDetails: {
-                      ...(prev.profileData.businessDetails || {}),
-                      license: value,
-                    },
-                  },
-                }))
-              }
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Tax details"
-              placeholderTextColor="#9CA3AF"
-              value={form.profileData.businessDetails?.taxDetails || ''}
-              onChangeText={value =>
-                setForm(prev => ({
-                  ...prev,
-                  profileData: {
-                    ...prev.profileData,
-                    businessDetails: {
-                      ...(prev.profileData.businessDetails || {}),
-                      taxDetails: value,
-                    },
-                  },
-                }))
-              }
-            />
-            <TouchableOpacity
-              style={styles.saveBtn}
-              onPress={() =>
-                saveProfile({ ...form, profileData: form.profileData })
-              }
+      {/* ── Edit Profile: bottom sheet ── */}
+      <Modal
+        visible={editOpen}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={closeEditProfile}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={closeEditProfile}>
+            <Pressable
+              style={[styles.editSheet, { paddingBottom: deviceBottomInset + Spacing.md }]}
+              onPress={() => {}}
             >
-              <Text style={styles.saveBtnText}>{t('profile.saveChangesBtn') || t('common.save')}</Text>
+              <View style={[styles.modalHandle, { alignSelf: 'center', marginBottom: Spacing.md }]} />
+              <View style={styles.editSheetHeader}>
+                <Text style={styles.editSheetTitle}>
+                  {tr('profile.editProfileBtn', 'Edit Profile')}
+                </Text>
+                <TouchableOpacity onPress={closeEditProfile} accessibilityLabel="Close">
+                  <X size={20} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View>
+            <Text style={styles.sectionTitle}>{t('profile.personalDetailsTitle')}</Text>
+            <TextInput
+              style={[styles.input, fieldErrors.fullname && styles.inputError]}
+              value={form.fullname}
+              placeholder={t('profile.fullNameLabel')}
+              placeholderTextColor="#9CA3AF"
+              onChangeText={value => {
+                setForm(prev => ({ ...prev, fullname: value }));
+                if (fieldErrors.fullname) setFieldErrors(prev => ({ ...prev, fullname: '' }));
+              }}
+            />
+            {fieldErrors.fullname ? (
+              <Text style={styles.errorText}>{fieldErrors.fullname}</Text>
+            ) : null}
+
+            <TextInput
+              style={[styles.input, fieldErrors.email && styles.inputError, { opacity: 0.7 }]}
+              value={form.email}
+              editable={false}
+              placeholder={t('profile.emailLabel')}
+              placeholderTextColor="#9CA3AF"
+              keyboardType="email-address"
+              onChangeText={value => {
+                setForm(prev => ({ ...prev, email: value }));
+                if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: '' }));
+              }}
+            />
+            {fieldErrors.email ? (
+              <Text style={styles.errorText}>{fieldErrors.email}</Text>
+            ) : null}
+
+            <TextInput
+              style={[styles.input, fieldErrors.mobilenumber && styles.inputError, initialForm?.mobilenumber ? { opacity: 0.7 } : null]}
+              value={form.mobilenumber}
+              editable={!initialForm?.mobilenumber}
+              placeholder={t('profile.mobileNumberLabel')}
+              placeholderTextColor="#9CA3AF"
+              keyboardType="phone-pad"
+              onChangeText={value => {
+                setForm(prev => ({ ...prev, mobilenumber: value }));
+                if (fieldErrors.mobilenumber) setFieldErrors(prev => ({ ...prev, mobilenumber: '' }));
+              }}
+            />
+            {fieldErrors.mobilenumber ? (
+              <Text style={styles.errorText}>{fieldErrors.mobilenumber}</Text>
+            ) : null}
+            {initialForm?.mobilenumber ? (
+              <TouchableOpacity onPress={() => setChangeContactOpen(true)} style={{ alignSelf: 'flex-start', marginTop: -4, marginBottom: 10 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: isDark ? '#2DD4BF' : CustomerColors.teal700 }}>
+                  {getContactChangeTranslations(language).changeMobileButton}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {/* Date of birth — calendar picker */}
+            <TouchableOpacity
+              style={[styles.input, styles.dobInput, fieldErrors.dob && styles.inputError]}
+              onPress={() => setShowDobPicker(true)}
+            >
+              <Text style={form.dob ? styles.dobValue : styles.dobPlaceholder}>
+                {form.dob ? formatDob(form.dob) : t('profile.dobLabel')}
+              </Text>
+              <Calendar size={16} color={isDark ? '#F9FAFB' : CustomerColors.textSecondary} />
             </TouchableOpacity>
+            {fieldErrors.dob ? (
+              <Text style={styles.errorText}>{fieldErrors.dob}</Text>
+            ) : null}
+
+            {showDobPicker && (
+              <DateTimePicker
+                value={
+                  form.dob && !isNaN(new Date(form.dob).getTime())
+                    ? new Date(form.dob)
+                    : new Date(2000, 0, 1)
+                }
+                mode="date"
+                display="default"
+                maximumDate={new Date()}
+                onChange={(event, selectedDate) => {
+                  setShowDobPicker(false);
+                  if (event.type === 'set' && selectedDate) {
+                    const iso = selectedDate.toISOString().slice(0, 10); // YYYY-MM-DD
+                    setForm(prev => ({ ...prev, dob: iso }));
+                    if (fieldErrors.dob) setFieldErrors(prev => ({ ...prev, dob: '' }));
+                  }
+                }}
+              />
+            )}
+
+            {/* Gender — select field */}
+            <TouchableOpacity
+              style={[styles.input, styles.dobInput]}
+              onPress={() => setShowGenderModal(true)}
+            >
+              <Text style={form.gender ? styles.dobValue : styles.dobPlaceholder}>
+                {genderOptions.find(g => g.key === form.gender)?.label || form.gender || t('profile.genderLabel')}
+              </Text>
+              <ChevronDown size={16} color={isDark ? '#F9FAFB' : CustomerColors.textSecondary} />
+            </TouchableOpacity>
+
+            <Modal
+              visible={showGenderModal}
+              transparent
+              animationType="fade"
+              onRequestClose={() => setShowGenderModal(false)}
+            >
+              <TouchableOpacity
+                style={styles.genderModalOverlay}
+                activeOpacity={1}
+                onPress={() => setShowGenderModal(false)}
+              >
+                <View style={styles.genderModalSheet} onStartShouldSetResponder={() => true}>
+                  <View style={styles.genderModalHeader}>
+                    <Text style={styles.genderModalTitle}>{t('profile.selectGenderPlaceholder')}</Text>
+                    <TouchableOpacity onPress={() => setShowGenderModal(false)}>
+                      <X size={20} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+                    </TouchableOpacity>
+                  </View>
+                  <View>
+                    {genderOptions.map(item => (
+                      <TouchableOpacity
+                        key={item.key}
+                        style={styles.genderModalItem}
+                        onPress={() => {
+                          setForm(prev => ({ ...prev, gender: item.key }));
+                          setShowGenderModal(false);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.genderModalItemText,
+                            item.key === form.gender && styles.genderModalItemTextActive,
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </Modal>
+            <View style={[styles.inlineRow, { justifyContent: 'flex-end', marginTop: Spacing.sm }]}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }]}
+                onPress={closeEditProfile}
+              >
+                <Text style={styles.secondaryBtnText}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.saveBtn}
+                onPress={handleEditProfileSave}
+                disabled={saving}
+                activeOpacity={0.8}
+              >
+                <Save size={15} color="#fff" />
+                <Text style={styles.saveBtnText}>
+                  {saving ? t('profile.savingBtn') : t('common.save')}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        )}
-      </ScrollView>
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Change mobile number + email (OTP-verified) ─────────────── */}
+      <ChangeContactModal
+        visible={changeContactOpen}
+        onClose={() => setChangeContactOpen(false)}
+        currentEmail={initialForm?.email || user?.email || ''}
+        currentMobile={initialForm?.mobilenumber || ''}
+        usesGoogleSignIn={Boolean((user as any)?.googleId)}
+        onSessionExpired={async () => {
+          setChangeContactOpen(false);
+          await logout();
+          try {
+            let rootNav: any = navigation;
+            while (rootNav?.getParent && rootNav.getParent()) {
+              rootNav = rootNav.getParent();
+            }
+            rootNav?.reset?.({ index: 0, routes: [{ name: 'RoleGate' }] });
+          } catch {}
+        }}
+        onChanged={async (result) => {
+          setChangeContactOpen(false);
+          const ccTr = getContactChangeTranslations(language);
+          // Every session was revoked server-side — sign out here too.
+          await logout();
+          Alert.alert(
+            ccTr.successTitle,
+            result.passwordSet ? ccTr.successPasswordMessage : ccTr.successMessage,
+          );
+          try {
+            let rootNav: any = navigation;
+            while (rootNav?.getParent && rootNav.getParent()) {
+              rootNav = rootNav.getParent();
+            }
+            rootNav?.reset?.({ index: 0, routes: [{ name: 'RoleGate' }] });
+          } catch {}
+        }}
+      />
 
       {/* ── Custom Logout Confirmation Modal ─────────────────────────── */}
       <Modal
@@ -1659,7 +1971,7 @@ const getStyles = (isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+      backgroundColor: 'transparent',
     },
     heading: {
       fontSize: FontSizes.xl,
@@ -1729,25 +2041,158 @@ const getStyles = (isDark: boolean) =>
     },
     profileCard: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
-      borderRadius: BorderRadius.lg,
+      borderRadius: 20,
       padding: Spacing.md,
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
       marginBottom: Spacing.md,
     },
+    profileTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.md,
+    },
+    avatarMd: {
+      width: 68,
+      height: 68,
+      borderRadius: 34,
+      backgroundColor: CustomerColors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    avatarMdImg: { width: '100%', height: '100%' },
+    avatarMdText: { color: '#fff', fontWeight: '800', fontSize: FontSizes.lg },
+    avatarEditBtn: {
+      position: 'absolute',
+      right: -4,
+      bottom: -2,
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: CustomerColors.teal600,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 2,
+      borderColor: isDark ? '#111827' : '#FFFFFF',
+    },
+    profileInfo: { flex: 1, minWidth: 0 },
+    profileName: {
+      fontSize: FontSizes.lg,
+      fontWeight: '800',
+      color: isDark ? '#F9FAFB' : CustomerColors.black,
+    },
+    profileEmail: {
+      marginTop: 2,
+      fontSize: FontSizes.sm,
+      color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
+    },
+    profileMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginTop: 6,
+    },
+    profileMetaText: {
+      fontSize: FontSizes.xs,
+      color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
+    },
+    editProfileBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'center',
+      gap: 8,
+      marginTop: Spacing.md,
+      backgroundColor: CustomerColors.primary,
+      paddingHorizontal: 22,
+      paddingVertical: 9,
+      borderRadius: BorderRadius.pill,
+    },
+    editProfileBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: FontSizes.sm },
+    pageContainer: {
+      flex: 1,
+      backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+    },
+    pageContainerShared: {
+      backgroundColor: isDark ? '#0B0F19' : '#F6F9FA',
+    },
+    pageHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+      paddingHorizontal: Spacing.xs,
+      minHeight: 56,
+      backgroundColor: isDark ? '#111827' : CustomerColors.white,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: isDark ? '#1F2937' : '#E5E7EB',
+      elevation: 3,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: isDark ? 0 : 0.08,
+      shadowRadius: 3,
+    },
+    pageBackBtn: { padding: 12, borderRadius: BorderRadius.pill },
+    pageTitle: {
+      flex: 1,
+      fontSize: 20,
+      fontWeight: '700',
+      color: isDark ? '#F9FAFB' : CustomerColors.black,
+    },
+    editSheet: {
+      backgroundColor: isDark ? '#111827' : '#FFFFFF',
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.md,
+      maxHeight: '90%',
+    },
+    editSheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: Spacing.sm,
+    },
+    editSheetTitle: {
+      fontSize: FontSizes.lg,
+      fontWeight: '800',
+      color: isDark ? '#F9FAFB' : CustomerColors.black,
+    },
+    countBadge: {
+      minWidth: 18,
+      height: 18,
+      borderRadius: 9,
+      paddingHorizontal: 5,
+      backgroundColor: isDark ? '#134E4A' : '#CCFBF1',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    countBadgeText: {
+      fontSize: 10,
+      fontWeight: '800',
+      color: isDark ? '#5EEAD4' : '#0F766E',
+    },
+    groupHeading: {
+      fontSize: FontSizes.sm,
+      fontWeight: '700',
+      color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
+      marginBottom: Spacing.sm,
+      marginLeft: 4,
+    },
     quickMenuCard: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
-      borderRadius: BorderRadius.lg,
+      borderRadius: 18,
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
-      marginBottom: Spacing.md,
+      paddingVertical: 4,
+      marginBottom: Spacing.lg,
       overflow: 'hidden',
     },
     quickMenuItem: {
       flexDirection: 'row',
       alignItems: 'center',
       paddingHorizontal: Spacing.md,
-      paddingVertical: Spacing.md,
+      paddingVertical: 12,
       gap: Spacing.sm,
     },
     quickMenuIcon: {
@@ -1770,7 +2215,8 @@ const getStyles = (isDark: boolean) =>
     quickMenuDivider: {
       height: 1,
       backgroundColor: isDark ? '#1F2937' : '#F1F5F9',
-      marginHorizontal: Spacing.md,
+      marginLeft: Spacing.md + 36 + Spacing.sm,
+      marginRight: Spacing.md,
     },
     privateOfferBadge: {
       backgroundColor: '#FEF3C7',
@@ -1837,7 +2283,7 @@ const getStyles = (isDark: boolean) =>
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
       padding: Spacing.md,
-      marginTop: Spacing.md,
+      marginTop: Spacing.sm,
     },
     sectionTitle: {
       fontSize: FontSizes.sm,

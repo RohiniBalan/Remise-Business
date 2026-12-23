@@ -372,6 +372,9 @@ export default function HomeScreen() {
   return (
     <View style={[styles.container, { backgroundColor: isDark ? '#0b0f19' : CustomerColors.bg }]}>
       <BrandHeader />
+      <Text style={[styles.pageHeading, isDark && { color: '#FFFFFF' }]}>
+        {t('common.home') || 'Home'}
+      </Text>
       <ScrollView ref={scrollViewRef} showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
         {!user && (
           <View style={[styles.guestLoginCard, isDark && { backgroundColor: '#111827', borderColor: '#1f2937' }]}>
@@ -1052,6 +1055,13 @@ const styles = StyleSheet.create({
   infoTitle: { fontSize: FontSizes.xs, fontWeight: '700', color: CustomerColors.black },
   infoSubtitle: { fontSize: 10, color: CustomerColors.textSecondary },
 
+  pageHeading: {
+    fontSize: FontSizes.xl,
+    fontWeight: '800',
+    color: CustomerColors.black,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+  },
   section: { marginTop: Spacing.lg },
   sectionHeader: {
     flexDirection: 'row',

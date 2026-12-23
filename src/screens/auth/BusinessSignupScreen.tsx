@@ -1,23 +1,45 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
   Modal,
+  Animated,
+  StatusBar,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Eye, EyeOff, Briefcase, Store, Package, Home, CheckCircle2 } from 'lucide-react-native';
+import {
+  Eye,
+  EyeOff,
+  Store,
+  Package,
+  Home,
+  CheckCircle2,
+  User,
+  Mail,
+  Phone,
+  Lock,
+} from 'lucide-react-native';
 import { authApi } from '../../api/authApi';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
-import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/theme';
 import { normalizeAuthErrorMessage, validateSignupForm } from '../../utils/authValidation';
+import {
+  AuthBackground,
+  AuthButton,
+  AuthInput,
+  AuthPalette,
+  BrandMark,
+  GoogleIcon,
+  Mascot,
+  OrDivider,
+  SparkHeading,
+  authStyles,
+  useEntrance,
+} from '../../components/auth/AuthDecor';
 
 type BusinessRole = 'store_owner' | 'whole_saler' | 'home_business';
 
@@ -49,11 +71,10 @@ const BUSINESS_ROLES: RoleOption[] = [
   },
 ];
 
+// The register page always uses the light design, whatever the app theme is.
 export default function BusinessSignupScreen() {
   const navigation = useNavigation<any>();
   const { login } = useAuth();
-  const { isDark } = useTheme();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
 
   const [role, setRole] = useState<BusinessRole>('store_owner');
   const [fullname, setFullname] = useState('');
@@ -66,6 +87,10 @@ export default function BusinessSignupScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+
+  const headerAnim = useEntrance(0);
+  const mascotAnim = useEntrance(250, 40);
+  const cardAnim = useEntrance(400, 50);
 
   const validate = (): boolean => {
     const errors = validateSignupForm({
@@ -111,454 +136,257 @@ export default function BusinessSignupScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={authStyles.root}>
+      <StatusBar barStyle="dark-content" backgroundColor={AuthPalette.bg} />
+      <AuthBackground />
+
       {/* Success Modal */}
       <Modal visible={showSuccess} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalIconWrap}>
-              <CheckCircle2 size={40} color={CustomerColors.primary} />
+        <View style={authStyles.modalOverlay}>
+          <View style={authStyles.modalCard}>
+            <View style={authStyles.modalIconWrap}>
+              <CheckCircle2 size={40} color={AuthPalette.primary} />
             </View>
-            <Text style={styles.modalTitle}>Success!</Text>
-            <Text style={styles.modalSubtitle}>{successMessage}</Text>
+            <Text style={authStyles.modalTitle}>Success!</Text>
+            <Text style={authStyles.modalSubtitle}>{successMessage}</Text>
           </View>
         </View>
       </Modal>
 
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        {/* Top Header Badge */}
-        <View style={styles.badgeContainer}>
-          <View style={styles.badge}>
-            <Briefcase size={16} color="#DC2626" />
-            <Text style={styles.badgeText}>PARTNER ON REMISE</Text>
-          </View>
-        </View>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={authStyles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Animated.View style={headerAnim}>
+            <BrandMark tagline="Partner on Remise" />
+            <SparkHeading title="Join Remise" subtitle="Register your business in a minute" />
+          </Animated.View>
 
-        <Text style={styles.heading}>Register your Business</Text>
-        <Text style={styles.subheading}>
-          Select your business type and create your merchant portal
-        </Text>
+          <View style={authStyles.cardWrap}>
+            <Animated.View style={[authStyles.mascotSlot, mascotAnim]}>
+              <Mascot width={180} />
+            </Animated.View>
 
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+            <Animated.View style={[authStyles.card, cardAnim]}>
+              {error ? <Text style={authStyles.errorBox}>{error}</Text> : null}
 
-        {/* Business Role Selector Cards */}
-        <Text style={styles.sectionLabel}>Select Business Model</Text>
-        <View style={styles.roleList}>
-          {BUSINESS_ROLES.map(opt => {
-            const isSelected = role === opt.value;
-            const Icon = opt.icon;
-            return (
-              <TouchableOpacity
-                key={opt.value}
-                style={[styles.roleCard, isSelected && styles.roleCardActive]}
-                onPress={() => setRole(opt.value)}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.roleIconBox, isSelected && styles.roleIconBoxActive]}>
-                  <Icon size={20} color={isSelected ? '#DC2626' : '#94A3B8'} />
-                </View>
-                <View style={styles.roleContent}>
-                  <Text style={[styles.roleTitle, isSelected && styles.roleTitleActive]}>
-                    {opt.label}
-                  </Text>
-                  <Text style={styles.roleDesc}>{opt.desc}</Text>
-                </View>
-                {isSelected && (
-                  <View style={styles.checkCircle}>
-                    <CheckCircle2 size={16} color="#DC2626" />
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              {/* Business Role Selector Cards */}
+              <Text style={styles.sectionLabel}>Choose your business type</Text>
+              <View style={styles.roleList}>
+                {BUSINESS_ROLES.map(opt => {
+                  const isSelected = role === opt.value;
+                  const Icon = opt.icon;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[styles.roleCard, isSelected && styles.roleCardActive]}
+                      onPress={() => setRole(opt.value)}
+                      activeOpacity={0.8}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                    >
+                      <View style={[styles.roleIconBox, isSelected && styles.roleIconBoxActive]}>
+                        <Icon size={20} color={isSelected ? '#FFFFFF' : AuthPalette.primary} />
+                      </View>
+                      <View style={styles.roleContent}>
+                        <Text style={[styles.roleTitle, isSelected && styles.roleTitleActive]}>
+                          {opt.label}
+                        </Text>
+                        <Text style={styles.roleDesc}>{opt.desc}</Text>
+                      </View>
+                      <View style={[styles.radio, isSelected && styles.radioActive]}>
+                        {isSelected ? <View style={styles.radioDot} /> : null}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-        {/* Registration Form */}
-        <View style={styles.form}>
-          {/* Owner / Merchant Name */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Owner Name</Text>
-            <TextInput
-              style={[styles.input, !!fieldErrors.fullname && styles.inputError]}
-              placeholder="e.g. John Doe / Green Supermarket"
-              placeholderTextColor="#9CA3AF"
-              value={fullname}
-              onChangeText={text => {
-                setFullname(text);
-                if (fieldErrors.fullname) setFieldErrors(prev => ({ ...prev, fullname: '' }));
-              }}
-            />
-            {fieldErrors.fullname ? (
-              <Text style={styles.fieldErrorText}>{fieldErrors.fullname}</Text>
-            ) : null}
-          </View>
+              <Text style={styles.sectionLabel}>Your details</Text>
 
-          {/* Business Email */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Business Email</Text>
-            <TextInput
-              style={[styles.input, !!fieldErrors.email && styles.inputError]}
-              placeholder="e.g. contact@business.com"
-              placeholderTextColor="#9CA3AF"
-              value={email}
-              onChangeText={text => {
-                setEmail(text);
-                if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: '' }));
-              }}
-              autoCapitalize="none"
-              keyboardType="email-address"
-            />
-            {fieldErrors.email ? (
-              <Text style={styles.fieldErrorText}>{fieldErrors.email}</Text>
-            ) : null}
-          </View>
+              <AuthInput
+                icon={User}
+                placeholder="Owner name"
+                value={fullname}
+                onChangeText={text => {
+                  setFullname(text);
+                  if (fieldErrors.fullname) setFieldErrors(prev => ({ ...prev, fullname: '' }));
+                }}
+                error={fieldErrors.fullname}
+              />
 
-          {/* Mobile Number */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Mobile Number</Text>
-            <TextInput
-              style={[styles.input, !!fieldErrors.mobilenumber && styles.inputError]}
-              placeholder="e.g. 9876543210"
-              placeholderTextColor="#9CA3AF"
-              value={mobilenumber}
-              onChangeText={text => {
-                setMobilenumber(text);
-                if (fieldErrors.mobilenumber)
-                  setFieldErrors(prev => ({ ...prev, mobilenumber: '' }));
-              }}
-              keyboardType="phone-pad"
-              maxLength={15}
-            />
-            {fieldErrors.mobilenumber ? (
-              <Text style={styles.fieldErrorText}>{fieldErrors.mobilenumber}</Text>
-            ) : null}
-          </View>
+              <AuthInput
+                icon={Mail}
+                placeholder="Business email"
+                value={email}
+                onChangeText={text => {
+                  setEmail(text);
+                  if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: '' }));
+                }}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                error={fieldErrors.email}
+              />
 
-          {/* Password */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Password (Min 8 chars, 1 Upper, 1 Special)</Text>
-            <View style={styles.passwordContainer}>
-              <TextInput
-                style={[
-                  styles.input,
-                  styles.passwordInput,
-                  !!fieldErrors.password && styles.inputError,
-                ]}
+              <AuthInput
+                icon={Phone}
+                placeholder="Mobile number"
+                value={mobilenumber}
+                onChangeText={text => {
+                  setMobilenumber(text);
+                  if (fieldErrors.mobilenumber)
+                    setFieldErrors(prev => ({ ...prev, mobilenumber: '' }));
+                }}
+                keyboardType="phone-pad"
+                maxLength={15}
+                error={fieldErrors.mobilenumber}
+              />
+
+              <AuthInput
+                icon={Lock}
                 placeholder="Create a strong password"
-                placeholderTextColor="#9CA3AF"
                 value={password}
                 onChangeText={text => {
                   setPassword(text);
                   if (fieldErrors.password) setFieldErrors(prev => ({ ...prev, password: '' }));
                 }}
                 secureTextEntry={!showPassword}
+                error={fieldErrors.password}
+                right={
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(prev => !prev)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? (
+                      <EyeOff size={20} color={AuthPalette.primary} />
+                    ) : (
+                      <Eye size={20} color={AuthPalette.primary} />
+                    )}
+                  </TouchableOpacity>
+                }
               />
+              {!fieldErrors.password ? (
+                <Text style={styles.hint}>Min 8 characters, 1 uppercase, 1 special character</Text>
+              ) : null}
+
+              <AuthButton
+                label="Create Business Account"
+                onPress={handleRegister}
+                loading={submitting}
+                disabled={submitting}
+              />
+
+              <OrDivider label="or register with" />
+
               <TouchableOpacity
-                style={styles.eyeBtn}
-                onPress={() => setShowPassword(prev => !prev)}
+                style={authStyles.googleBtn}
+                onPress={() => navigation.navigate('GoogleAuthWebView', { role })}
+                activeOpacity={0.8}
               >
-                {showPassword ? (
-                  <EyeOff size={18} color="#6B7280" />
-                ) : (
-                  <Eye size={18} color="#6B7280" />
-                )}
+                <GoogleIcon size={20} />
+                <Text style={authStyles.googleBtnText}>Continue with Google</Text>
               </TouchableOpacity>
-            </View>
-            {fieldErrors.password ? (
-              <Text style={styles.fieldErrorText}>{fieldErrors.password}</Text>
-            ) : null}
+
+              <View style={authStyles.switchRow}>
+                <Text style={authStyles.switchPrompt}>Already have a business account? </Text>
+                <TouchableOpacity onPress={() => navigation.navigate('BusinessLogin')}>
+                  <Text style={authStyles.switchLink}>Sign In</Text>
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
           </View>
 
-          {/* Submit Button */}
-          <TouchableOpacity
-            style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
-            onPress={handleRegister}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.submitBtnText}>Create Business Account</Text>
-            )}
-          </TouchableOpacity>
-
-          {/* Google Sign Up Button */}
-          <TouchableOpacity
-            style={styles.googleBtn}
-            onPress={() => navigation.navigate('GoogleAuthWebView', { role })}
-          >
-            <Text style={styles.googleBtnText}>Register Business with Google</Text>
-          </TouchableOpacity>
-
-          {/* Login Switch */}
-          <View style={styles.loginRow}>
-            <Text style={styles.loginPrompt}>Already have a business account?</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('BusinessLogin')}>
-              <Text style={styles.loginLink}> Sign In</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
-function getStyles(isDark: boolean) {
-  return StyleSheet.create({
-    flex: {
-      flex: 1,
-      backgroundColor: isDark ? '#0a0f1d' : '#F8FAFC',
-    },
-    container: {
-      paddingHorizontal: Spacing.xl,
-      paddingVertical: Spacing.xl + 4,
-      flexGrow: 1,
-    },
-    badgeContainer: {
-      alignItems: 'center',
-      marginBottom: Spacing.xs,
-    },
-    badge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: Spacing.md,
-      paddingVertical: Spacing.xs + 2,
-      backgroundColor: 'rgba(220, 38, 38, 0.08)',
-      borderRadius: BorderRadius.pill,
-      borderWidth: 1,
-      borderColor: 'rgba(220, 38, 38, 0.25)',
-    },
-    badgeText: {
-      fontSize: FontSizes.xs,
-      fontWeight: '800',
-      letterSpacing: 1.2,
-      color: '#DC2626',
-    },
-    heading: {
-      fontSize: FontSizes.xl + 2,
-      fontWeight: '800',
-      color: isDark ? '#F9FAFB' : '#0F172A',
-      textAlign: 'center',
-      marginTop: Spacing.xs,
-    },
-    subheading: {
-      fontSize: FontSizes.xs + 1,
-      color: isDark ? '#9CA3AF' : '#64748B',
-      textAlign: 'center',
-      marginTop: 4,
-      marginBottom: Spacing.lg,
-    },
-    errorText: {
-      color: '#F87171',
-      backgroundColor: isDark ? '#450a0a' : 'rgba(239, 68, 68, 0.08)',
-      padding: Spacing.md,
-      borderRadius: BorderRadius.md,
-      marginBottom: Spacing.md,
-      textAlign: 'center',
-      fontSize: FontSizes.sm,
-      borderWidth: 1,
-      borderColor: isDark ? '#7f1d1d' : 'rgba(239, 68, 68, 0.2)',
-    },
-    sectionLabel: {
-      fontSize: FontSizes.xs,
-      fontWeight: '700',
-      color: isDark ? '#9CA3AF' : '#64748B',
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-      marginBottom: Spacing.sm,
-    },
-    roleList: {
-      gap: Spacing.sm,
-      marginBottom: Spacing.lg,
-    },
-    roleCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: isDark ? '#111827' : '#FFFFFF',
-      borderWidth: 1,
-      borderColor: isDark ? '#1F2937' : '#E2E8F0',
-      borderRadius: BorderRadius.lg,
-      padding: Spacing.md,
-    },
-    roleCardActive: {
-      backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : 'rgba(220, 38, 38, 0.05)',
-      borderColor: '#DC2626',
-      borderWidth: 1.5,
-    },
-    roleIconBox: {
-      width: 40,
-      height: 40,
-      borderRadius: BorderRadius.md,
-      backgroundColor: isDark ? '#1F2937' : '#F1F5F9',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: Spacing.md,
-    },
-    roleIconBoxActive: {
-      backgroundColor: 'rgba(220, 38, 38, 0.15)',
-    },
-    roleContent: {
-      flex: 1,
-    },
-    roleTitle: {
-      fontSize: FontSizes.base,
-      fontWeight: '700',
-      color: isDark ? '#E5E7EB' : '#334155',
-    },
-    roleTitleActive: {
-      color: isDark ? '#FFFFFF' : '#0F172A',
-    },
-    roleDesc: {
-      fontSize: FontSizes.xs,
-      color: isDark ? '#9CA3AF' : '#64748B',
-      marginTop: 2,
-    },
-    checkCircle: {
-      marginLeft: Spacing.sm,
-    },
-    form: {
-      gap: Spacing.md,
-    },
-    fieldGroup: {
-      marginBottom: 4,
-    },
-    label: {
-      fontSize: FontSizes.xs,
-      fontWeight: '700',
-      color: isDark ? '#9CA3AF' : '#475569',
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-      marginBottom: Spacing.xs,
-    },
-    input: {
-      backgroundColor: isDark ? '#111827' : '#FFFFFF',
-      borderWidth: 1,
-      borderColor: isDark ? '#374151' : '#CBD5E1',
-      borderRadius: BorderRadius.lg,
-      paddingHorizontal: Spacing.lg,
-      paddingVertical: Platform.OS === 'ios' ? 14 : 12,
-      fontSize: FontSizes.base,
-      color: isDark ? '#F9FAFB' : '#0F172A',
-    },
-    inputError: {
-      borderColor: '#EF4444',
-    },
-    fieldErrorText: {
-      fontSize: FontSizes.xs,
-      color: '#DC2626',
-      marginTop: 4,
-      marginLeft: 4,
-    },
-    passwordContainer: {
-      position: 'relative',
-      justifyContent: 'center',
-    },
-    passwordInput: {
-      paddingRight: 48,
-    },
-    eyeBtn: {
-      position: 'absolute',
-      right: 14,
-      padding: 6,
-    },
-    submitBtn: {
-      backgroundColor: '#DC2626',
-      borderRadius: BorderRadius.lg,
-      paddingVertical: 14,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: Spacing.sm,
-      shadowColor: '#DC2626',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.2,
-      shadowRadius: 8,
-      elevation: 4,
-    },
-    submitBtnDisabled: {
-      opacity: 0.7,
-    },
-    submitBtnText: {
-      color: '#FFFFFF',
-      fontSize: FontSizes.base,
-      fontWeight: '700',
-      letterSpacing: 0.5,
-    },
-    googleBtn: {
-      backgroundColor: isDark ? '#111827' : '#FFFFFF',
-      borderWidth: 1,
-      borderColor: isDark ? '#374151' : '#CBD5E1',
-      borderRadius: BorderRadius.lg,
-      paddingVertical: 13,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: Spacing.sm,
-    },
-    googleBtnText: {
-      color: isDark ? '#F9FAFB' : '#0F172A',
-      fontSize: FontSizes.base,
-      fontWeight: '600',
-    },
-    loginRow: {
-      flexDirection: 'row',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginTop: Spacing.sm,
-    },
-    loginPrompt: {
-      color: isDark ? '#9CA3AF' : '#64748B',
-      fontSize: FontSizes.sm,
-    },
-    loginLink: {
-      color: '#DC2626',
-      fontSize: FontSizes.sm,
-      fontWeight: '700',
-    },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.75)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      padding: Spacing.xl,
-    },
-    modalCard: {
-      backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-      borderRadius: 24,
-      padding: 28,
-      alignItems: 'center',
-      borderWidth: 1,
-      borderColor: isDark ? '#27272A' : '#E5E7EB',
-      width: '100%',
-      maxWidth: 320,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.5,
-      shadowRadius: 20,
-      elevation: 10,
-    },
-    modalIconWrap: {
-      width: 68,
-      height: 68,
-      borderRadius: 34,
-      backgroundColor: 'rgba(255, 0, 0, 0.15)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginBottom: 16,
-    },
-    modalTitle: {
-      color: isDark ? '#FFFFFF' : '#111827',
-      fontSize: 22,
-      fontWeight: '800',
-      marginBottom: 8,
-    },
-    modalSubtitle: {
-      color: isDark ? '#9CA3AF' : '#6B7280',
-      fontSize: 14,
-      textAlign: 'center',
-      lineHeight: 20,
-    },
-  });
-}
+const styles = StyleSheet.create({
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: AuthPalette.heading,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 10,
+    marginLeft: 4,
+  },
+  roleList: {
+    gap: 10,
+    marginBottom: 20,
+  },
+  roleCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: AuthPalette.inputBg,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    borderRadius: 20,
+    padding: 10,
+  },
+  roleCardActive: {
+    backgroundColor: AuthPalette.sageSoft,
+    borderColor: AuthPalette.sage,
+  },
+  roleIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: AuthPalette.sageLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  roleIconBoxActive: {
+    backgroundColor: AuthPalette.primary,
+  },
+  roleContent: {
+    flex: 1,
+  },
+  roleTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: AuthPalette.text,
+  },
+  roleTitleActive: {
+    color: AuthPalette.heading,
+  },
+  roleDesc: {
+    fontSize: 12,
+    color: AuthPalette.muted,
+    marginTop: 2,
+  },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: AuthPalette.sageLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 6,
+  },
+  radioActive: {
+    borderColor: AuthPalette.primary,
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: AuthPalette.primary,
+  },
+  hint: {
+    fontSize: 12,
+    color: AuthPalette.muted,
+    marginTop: -8,
+    marginBottom: 16,
+    marginLeft: 18,
+  },
+});

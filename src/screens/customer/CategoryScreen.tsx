@@ -70,11 +70,41 @@ export default function CategoryScreen() {
 
   const [activeCategory, setActiveCategory] = useState<string | null>(route.params?.category ?? null);
   const [searchQuery, setSearchQuery] = useState<string>(route.params?.search ?? '');
+  const [sortBy, setSortBy] = useState('Best selling');
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [selectedAvailabilities, setSelectedAvailabilities] = useState<
     string[]
   >([]);
   const [pricePreset, setPricePreset] = useState(PRICE_PRESETS[0]);
+  // Editable ₹ min / max boxes. Typing switches the filter to a custom range;
+  // picking a preset chip (or any reset) refills the boxes from that preset.
+  const [priceDraft, setPriceDraft] = useState({ min: '', max: '' });
+  useEffect(() => {
+    if (pricePreset.label === 'Custom') return;
+    setPriceDraft({
+      min: pricePreset.min > 0 ? String(pricePreset.min) : '',
+      max: Number.isFinite(pricePreset.max) ? String(pricePreset.max) : '',
+    });
+  }, [pricePreset]);
+  const handlePriceInput = (key: 'min' | 'max', text: string) => {
+    const clean = text.replace(/[^\d]/g, '');
+    const next = { ...priceDraft, [key]: clean };
+    setPriceDraft(next);
+    const min = next.min === '' ? 0 : parseInt(next.min, 10);
+    const max = next.max === '' ? Infinity : parseInt(next.max, 10);
+    if (min === 0 && max === Infinity) {
+      setPricePreset(PRICE_PRESETS[0]);
+    } else {
+      setPricePreset({ label: 'Custom', min, max });
+    }
+  };
+  // Leaving a box: keep min ≤ max.
+  const commitPriceInput = () => {
+    if (pricePreset.label !== 'Custom' || pricePreset.min <= pricePreset.max) return;
+    const swapped = { label: 'Custom', min: pricePreset.max, max: pricePreset.min };
+    setPricePreset(swapped);
+    setPriceDraft({ min: String(swapped.min), max: String(swapped.max) });
+  };
 
   useEffect(() => {
     navigation.setOptions({
@@ -89,10 +119,15 @@ export default function CategoryScreen() {
     productApi
       .getCategoriesViaGateway()
       .then(res => {
-        const data = res.data;
-        const cats = Array.isArray(data)
-          ? data.map((c: any) => (typeof c === 'string' ? c : c.name || c.title)).filter(Boolean)
+        const responseData = res.data;
+        const categoryData = Array.isArray(responseData)
+          ? responseData
+          : Array.isArray(responseData?.data)
+          ? responseData.data
           : [];
+        const cats = categoryData
+          .map((c: any) => (typeof c === 'string' ? c : c.name || c.title))
+          .filter(Boolean);
         if (cats.length > 0) setCategoriesList(cats);
       })
       .catch(() => {});
@@ -272,11 +307,19 @@ export default function CategoryScreen() {
           if (!selectedAvailabilities.includes(status)) return false;
         }
         return true;
+      })
+      .sort((a, b) => {
+        const priceA = getEffectivePrice(a);
+        const priceB = getEffectivePrice(b);
+        if (sortBy === 'Price: Low to High') return priceA - priceB;
+        if (sortBy === 'Price: High to Low') return priceB - priceA;
+        return 0;
       });
   }, [
     displayProducts,
     activeCategory,
     searchQuery,
+    sortBy,
     pricePreset,
     selectedBrands,
     selectedAvailabilities,
@@ -415,6 +458,38 @@ export default function CategoryScreen() {
 
       {filtersOpen && (
         <View style={[styles.filtersPanel, { backgroundColor: isDark ? '#111827' : '#FAFAFA', borderBottomColor: isDark ? '#1e293b' : '#EAEAEA' }]}>
+          <Text
+            style={{
+              paddingHorizontal: Spacing.md,
+              marginBottom: Spacing.xs,
+              fontSize: FontSizes.xs,
+              fontWeight: '700',
+              color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
+              textTransform: 'uppercase',
+            }}
+          >
+            {t('common.sortBy')}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chipRow}
+            contentContainerStyle={styles.chipRowContent}
+          >
+            {[
+              { value: 'Best selling', label: t('products.popularFirst') },
+              { value: 'Price: Low to High', label: t('products.priceLowToHigh') },
+              { value: 'Price: High to Low', label: t('products.priceHighToLow') },
+            ].map(option => (
+              <Chip
+                key={option.value}
+                label={option.label}
+                active={sortBy === option.value}
+                isDark={isDark}
+                onPress={() => setSortBy(option.value)}
+              />
+            ))}
+          </ScrollView>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -465,6 +540,37 @@ export default function CategoryScreen() {
               />
             ))}
           </ScrollView>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, marginTop: 8 }}>
+            {(['min', 'max'] as const).map((key, idx) => (
+              <React.Fragment key={key}>
+                {idx === 1 ? <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280' }}>-</Text> : null}
+                <View
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: isDark ? '#374151' : '#E5E7EB',
+                    borderRadius: 10,
+                    paddingHorizontal: 10,
+                    backgroundColor: isDark ? '#111827' : '#FFFFFF',
+                  }}
+                >
+                  <Text style={{ color: isDark ? '#9CA3AF' : '#6B7280', marginRight: 4 }}>₹</Text>
+                  <TextInput
+                    value={priceDraft[key]}
+                    onChangeText={v => handlePriceInput(key, v)}
+                    onEndEditing={commitPriceInput}
+                    keyboardType="number-pad"
+                    placeholder={key === 'min' ? 'Min' : 'Max'}
+                    placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                    accessibilityLabel={key === 'min' ? 'Minimum price' : 'Maximum price'}
+                    style={{ flex: 1, paddingVertical: 8, color: isDark ? '#F9FAFB' : '#111827' }}
+                  />
+                </View>
+              </React.Fragment>
+            ))}
+          </View>
           {availabilities.length > 0 && (
             <ScrollView
               horizontal

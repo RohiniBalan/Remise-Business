@@ -14,7 +14,6 @@ import {
   MoreHorizontal,
   ChevronDown,
   LogOut,
-  SlidersHorizontal,
   Store as StoreIcon2,
   CheckCircle2,
   Globe,
@@ -24,6 +23,7 @@ import { useTranslation, getCreditTranslations, getStoreReviewsTranslations, get
 import {
   View,
   Text,
+  Image,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -33,6 +33,9 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RemiseLoading from '../components/common/RemiseLoading';
+import BusinessBottomTabBar, { BusinessStaticTabBar, BusinessTabBarItem } from '../components/navigation/BusinessBottomTabBar';
+import BusinessHeaderBrand from '../components/navigation/BusinessHeaderBrand';
+import { BusinessBackgroundLayout } from '../components/navigation/BusinessAmbientBackground';
 import { Store } from 'lucide-react-native';
 import {
   StoreDashboardProvider,
@@ -40,6 +43,7 @@ import {
 } from '../context/StoreDashboardContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { resolveImageUrl } from '../utils/imageUrl';
 import StoreOverviewScreen from '../screens/store/StoreOverviewScreen';
 import StoreAnalyticsScreen from '../screens/store/StoreAnalyticsScreen';
 import StoreProductsScreen from '../screens/store/StoreProductsScreen';
@@ -66,7 +70,6 @@ import PhonePeWebViewScreen from '../screens/customer/PhonePeWebViewScreen';
 import RazorpayWebViewScreen from '../screens/customer/RazorpayWebViewScreen';
 import PaymentStatusScreen from '../screens/customer/PaymentStatusScreen';
 import { CustomerColors } from '../styles/theme';
-import { useCart } from '../context/CartContext';
 import StoreRegisterScreen from '../screens/customer/StoreRegisterScreen';
 import { useUnreadNotifications } from '../hooks/useUnreadNotifications';
 import SettingsScreen from '../screens/customer/SettingsScreen';
@@ -144,22 +147,8 @@ export type StoreOwnerStackParamList = {
 const Tab = createBottomTabNavigator<StoreOwnerTabParamList>();
 const Stack = createNativeStackNavigator<StoreOwnerStackParamList>();
 
-function StoreHeaderTitle({ children }: { children?: string }) {
-  const { store } = useStoreDashboard();
-  const { isDark } = useTheme();
-  const { t } = useTranslation();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  return (
-    <View style={styles.headerTitleWrap}>
-      <View style={styles.headerNameRow}>
-        <Store size={14} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
-        <Text style={styles.headerStoreName} numberOfLines={1}>
-          {store?.name || t('store.myStore') || 'My Store'}
-        </Text>
-      </View>
-      <Text style={styles.headerTabTitle}>{children}</Text>
-    </View>
-  );
+function StoreHeaderTitle(_props: { children?: string }) {
+  return <BusinessHeaderBrand />;
 }
 
 function useOwnerIdentity() {
@@ -176,13 +165,19 @@ function useOwnerIdentity() {
       .slice(0, 2)
       .map((w: string) => w[0]?.toUpperCase())
       .join('') || 'S';
-  return { name, email, initials, isVerified: !!store?.isVerified };
+  const storeLogoUri = resolveImageUrl(store?.logo);
+  const rawUserAvatar = user?.avatar || (user?.profileData as any)?.avatar;
+  const userAvatarUri = /^(https?:|data:image)/i.test(rawUserAvatar || '')
+    ? rawUserAvatar
+    : undefined;
+  const avatarUri = storeLogoUri || userAvatarUri;
+  return { name, email, initials, isVerified: !!store?.isVerified, avatarUri };
 }
 
 function StoreProfileMenu() {
   const navigation = useNavigation<any>();
   const [open, setOpen] = useState(false);
-  const { name, email, initials, isVerified } = useOwnerIdentity();
+  const { name, email, initials, isVerified, avatarUri } = useOwnerIdentity();
   const { logout } = useAuth();
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -210,7 +205,11 @@ function StoreProfileMenu() {
         onPress={() => setOpen(true)}
         activeOpacity={0.7}
       >
-        <Text style={styles.avatarBtnText}>{initials}</Text>
+        {avatarUri ? (
+          <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+        ) : (
+          <Text style={styles.avatarBtnText}>{initials}</Text>
+        )}
       </TouchableOpacity>
 
       <Modal
@@ -223,7 +222,11 @@ function StoreProfileMenu() {
           <Pressable style={styles.menuCard} onPress={() => {}}>
             <View style={styles.menuHeader}>
               <View style={styles.menuAvatar}>
-                <Text style={styles.menuAvatarText}>{initials}</Text>
+                {avatarUri ? (
+                  <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+                ) : (
+                  <Text style={styles.menuAvatarText}>{initials}</Text>
+                )}
               </View>
               <View style={{ flex: 1 }}>
                 <View
@@ -279,12 +282,6 @@ function StoreProfileMenu() {
               onPress={() => go('StoreSettings')}
               isDark={isDark}
             />
-            <MenuItem
-              icon={SlidersHorizontal}
-              label={t('settings.preferencesTab') || 'Preferences'}
-              onPress={() => go('StoreSettings')}
-              isDark={isDark}
-            />
 
             <View style={styles.menuDivider} />
 
@@ -335,7 +332,6 @@ function MenuItem({
 
 function StoreHeaderRight() {
   const navigation = useNavigation<any>();
-  const { cartCount } = useCart();
   const { unreadCount } = useUnreadNotifications();
   const { isDark } = useTheme();
   const [langModalVisible, setLangModalVisible] = useState(false);
@@ -359,17 +355,6 @@ function StoreHeaderRight() {
           </View>
         )}
       </TouchableOpacity>
-      <TouchableOpacity
-        style={styles.headerIconBtn}
-        onPress={() => navigation.navigate('Cart')}
-      >
-        <ShoppingBag size={18} color={isDark ? '#2DD4BF' : CustomerColors.primary} />
-        {cartCount > 0 && (
-          <View style={styles.headerIconBadge}>
-            <Text style={styles.headerIconBadgeText}>{cartCount}</Text>
-          </View>
-        )}
-      </TouchableOpacity>
       <StoreProfileMenu />
       <LanguageSelectorModal
         visible={langModalVisible}
@@ -380,14 +365,26 @@ function StoreHeaderRight() {
   );
 }
 
-function StoreOwnerTabs() {
+function StoreOwnerTabs({ onActiveTabChange }: { onActiveTabChange?: (name: keyof StoreOwnerTabParamList) => void }) {
   const { isDark } = useTheme();
   const { newOrderCount } = useStoreDashboard();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const rawAnalyticsLabel = t('admin.analytics') || 'Analytics';
+  const analyticsLabel = rawAnalyticsLabel.charAt(0).toUpperCase() + rawAnalyticsLabel.slice(1);
   return (
+    <BusinessBackgroundLayout isDark={isDark}>
     <Tab.Navigator
+      tabBar={props => <BusinessBottomTabBar {...props} />}
+      screenListeners={{
+        state: e => {
+          const st = (e.data as any)?.state;
+          const activeRouteName = st?.routes?.[st?.index]?.name as keyof StoreOwnerTabParamList | undefined;
+          if (activeRouteName && onActiveTabChange) onActiveTabChange(activeRouteName);
+        },
+      }}
       screenOptions={{
+        sceneStyle: { backgroundColor: 'transparent' },
         headerShown: true,
         headerStyle: {
           backgroundColor: isDark ? '#111827' : '#FFFFFF',
@@ -428,8 +425,8 @@ function StoreOwnerTabs() {
         name="Analytics"
         component={StoreAnalyticsScreen}
         options={{
-          title: t('admin.analytics'),
-          tabBarLabel: t('admin.analytics'),
+          title: analyticsLabel,
+          tabBarLabel: analyticsLabel,
           tabBarIcon: ({ color, size }) => (
             <TrendingUp color={color} size={size} />
           ),
@@ -480,6 +477,7 @@ function StoreOwnerTabs() {
         }}
       />
     </Tab.Navigator>
+    </BusinessBackgroundLayout>
   );
 }
 
@@ -521,18 +519,83 @@ function DashboardGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function StoreOwnerStackBar({
+  activeTab,
+  navigation,
+}: {
+  activeTab: keyof StoreOwnerTabParamList;
+  navigation: any;
+}) {
+  const { newOrderCount } = useStoreDashboard();
+  const { t } = useTranslation();
+  const rawAnalyticsLabel = t('admin.analytics') || 'Analytics';
+  const analyticsLabel = rawAnalyticsLabel.charAt(0).toUpperCase() + rawAnalyticsLabel.slice(1);
+
+  const items: BusinessTabBarItem[] = [
+    {
+      key: 'Overview',
+      label: t('store.overview'),
+      isFocused: activeTab === 'Overview',
+      onPress: () => navigation.navigate('StoreOwnerTabs', { screen: 'Overview' }),
+      renderIcon: ({ color, size }) => <BarChart2 color={color} size={size} />,
+    },
+    {
+      key: 'Analytics',
+      label: analyticsLabel,
+      isFocused: activeTab === 'Analytics',
+      onPress: () => navigation.navigate('StoreOwnerTabs', { screen: 'Analytics' }),
+      renderIcon: ({ color, size }) => <TrendingUp color={color} size={size} />,
+    },
+    {
+      key: 'Products',
+      label: t('store.productsTab'),
+      isFocused: activeTab === 'Products',
+      onPress: () => navigation.navigate('StoreOwnerTabs', { screen: 'Products' }),
+      renderIcon: ({ color, size }) => <Package color={color} size={size} />,
+    },
+    {
+      key: 'StoreOwnerOrders',
+      label: t('store.ordersTab'),
+      isFocused: activeTab === 'StoreOwnerOrders',
+      badge: newOrderCount > 0 ? newOrderCount : undefined,
+      onPress: () => navigation.navigate('StoreOwnerTabs', { screen: 'StoreOwnerOrders' }),
+      renderIcon: ({ color, size }) => <ShoppingBag color={color} size={size} />,
+    },
+    {
+      key: 'Offers',
+      label: t('store.offersTab'),
+      isFocused: activeTab === 'Offers',
+      onPress: () => navigation.navigate('StoreOwnerTabs', { screen: 'Offers' }),
+      renderIcon: ({ color, size }) => <Tag color={color} size={size} />,
+    },
+    {
+      key: 'More',
+      label: t('common.more'),
+      isFocused: activeTab === 'More',
+      onPress: () => navigation.navigate('StoreOwnerTabs', { screen: 'More' }),
+      renderIcon: ({ color, size }) => <MoreHorizontal color={color} size={size} />,
+    },
+  ];
+
+  return <BusinessStaticTabBar items={items} />;
+}
+
 export default function StoreOwnerNavigator() {
   const { isDark } = useTheme();
   const { t, language } = useTranslation();
   const cr = useMemo(() => getCreditTranslations(language), [language]);
   const srt = useMemo(() => getStoreReviewsTranslations(language), [language]);
   const supT = useMemo(() => getSupplierTranslations(language), [language]);
+  const [activeTab, setActiveTab] = useState<keyof StoreOwnerTabParamList>('Overview');
+
   const stackHeaderOptions = {
     headerShown: true,
+    headerBackVisible: false,
+    headerLeft: () => null,
+    headerTitle: () => <BusinessHeaderBrand />,
+    headerRight: () => <StoreHeaderRight />,
     headerStyle: {
       backgroundColor: isDark ? '#111827' : '#FFFFFF',
-      borderBottomWidth: 1,
-      borderBottomColor: isDark ? '#1F2937' : '#EAEAEA',
     },
     headerTintColor: isDark ? '#F9FAFB' : CustomerColors.black,
     headerTitleStyle: {
@@ -541,12 +604,50 @@ export default function StoreOwnerNavigator() {
     },
   };
 
+  const moreTabRoutes = new Set([
+    'Profile',
+    'Settings',
+    'StoreSettings',
+    'MyOffers',
+    'Orders',
+  ]);
+
+  const noBgRoutes = new Set([
+    'StoreOwnerTabs',
+    'SupplierBrands',
+    'SupplierCompare',
+    'PhonePeWebView',
+    'RazorpayWebView',
+  ]);
+
   return (
     <StoreDashboardProvider>
       <SupplierCartProvider>
         <DashboardGate>
-          <Stack.Navigator screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="StoreOwnerTabs" component={StoreOwnerTabs} />
+          <Stack.Navigator
+            screenLayout={({ children, route, navigation }) =>
+              noBgRoutes.has(route.name) ? (
+                children
+              ) : (
+                <BusinessBackgroundLayout
+                  isDark={route.name === 'StoreRegister' ? false : isDark}
+                >
+                  <View style={{ flex: 1 }}>{children}</View>
+                  <StoreOwnerStackBar
+                    activeTab={moreTabRoutes.has(route.name) ? 'More' : activeTab}
+                    navigation={navigation}
+                  />
+                </BusinessBackgroundLayout>
+              )
+            }
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: 'transparent' },
+            }}
+          >
+            <Stack.Screen name="StoreOwnerTabs">
+              {() => <StoreOwnerTabs onActiveTabChange={setActiveTab} />}
+            </Stack.Screen>
             <Stack.Screen
               name="StoreDeliveries"
               component={StoreDeliveriesScreen}
@@ -555,7 +656,7 @@ export default function StoreOwnerNavigator() {
             <Stack.Screen
               name="StoreOrderTracking"
               component={StoreOrderTrackingScreen}
-              options={{ headerShown: false }}
+              options={{ ...stackHeaderOptions }}
             />
             <Stack.Screen
               name="StoreOwnerCategories"
@@ -658,7 +759,7 @@ export default function StoreOwnerNavigator() {
             <Stack.Screen
               name="PaymentStatus"
               component={PaymentStatusScreen}
-              options={{ headerShown: false }}
+              options={{ ...stackHeaderOptions }}
             />
             <Stack.Screen
               name="Settings"
@@ -683,12 +784,12 @@ export default function StoreOwnerNavigator() {
             <Stack.Screen
               name="OrderDetail"
               component={OrderDetailScreen}
-              options={{ headerShown: false }}
+              options={{ ...stackHeaderOptions }}
             />
             <Stack.Screen
               name="OrderTracking"
               component={OrderTrackingScreen}
-              options={{ headerShown: false }}
+              options={{ ...stackHeaderOptions }}
             />
             <Stack.Screen
               name="MyOffers"
@@ -703,12 +804,18 @@ export default function StoreOwnerNavigator() {
             <Stack.Screen
               name="StoreRegister"
               component={StoreRegisterScreen}
-              options={{ ...stackHeaderOptions, title: t('auth.registerStoreTitle') || 'Register Your Store' }}
+              options={{
+                ...stackHeaderOptions,
+                title: t('auth.registerStoreTitle') || 'Register Your Store',
+                headerStyle: {
+                  backgroundColor: '#FFFFFF',
+                },
+              }}
             />
             <Stack.Screen
               name="ProductDetail"
               component={ProductDetailScreen}
-              options={{ headerShown: false }}
+              options={{ ...stackHeaderOptions }}
             />
           </Stack.Navigator>
         </DashboardGate>
@@ -762,40 +869,54 @@ const getStyles = (isDark: boolean) =>
     },
     headerIconRow: {
       flexDirection: 'row',
-      gap: 8,
+      gap: 2,
       marginRight: 8,
       alignItems: 'center',
     },
     headerIconBtn: {
       width: 32,
       height: 32,
-      borderRadius: 16,
       alignItems: 'center',
       justifyContent: 'center',
+      overflow: 'visible',
     },
     headerIconBadge: {
       position: 'absolute',
-      top: -2,
-      right: -2,
+      top: 1,
+      right: 1,
       backgroundColor: CustomerColors.primary,
       borderRadius: 8,
-      minWidth: 14,
-      height: 14,
+      minWidth: 16,
+      height: 16,
+      borderWidth: 1.5,
+      borderColor: isDark ? '#111827' : '#FFFFFF',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 2,
+      paddingHorizontal: 3,
     },
-    headerIconBadgeText: { color: '#fff', fontSize: 8, fontWeight: '800' },
+    headerIconBadgeText: {
+      color: '#fff',
+      fontSize: 9,
+      lineHeight: 11,
+      fontWeight: '800',
+      includeFontPadding: false,
+      textAlign: 'center',
+    },
 
-    // Avatar trigger button
+    // Avatar trigger button. The photo fills this box edge-to-edge (unlike the
+    // Globe/Bell glyphs, which sit inset within theirs), so it needs its own
+    // left margin to visually match the spacing between those two icons.
     avatarBtn: {
       width: 32,
       height: 32,
       borderRadius: 16,
+      marginLeft: 10,
       backgroundColor: CustomerColors.teal700,
       alignItems: 'center',
       justifyContent: 'center',
+      overflow: 'hidden',
     },
+    avatarImg: { width: '100%', height: '100%', resizeMode: 'cover' },
     avatarBtnText: { color: '#fff', fontSize: 12, fontWeight: '800' },
 
     // Dropdown card
@@ -833,6 +954,7 @@ const getStyles = (isDark: boolean) =>
       backgroundColor: CustomerColors.teal700,
       alignItems: 'center',
       justifyContent: 'center',
+      overflow: 'hidden',
     },
     menuAvatarText: { color: '#fff', fontSize: 14, fontWeight: '800' },
     menuName: {

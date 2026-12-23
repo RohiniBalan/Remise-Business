@@ -13,6 +13,7 @@ import {
   Platform,
 } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
+import { useFocusEffect } from '@react-navigation/native';
 import { Save, CheckCircle, QrCode, ChevronDown, X, Camera, Store } from 'lucide-react-native';
 import { useSellerDashboard } from '../../context/SellerDashboardContext';
 import { storeApi } from '../../api/storeApi';
@@ -28,6 +29,7 @@ import { normalizeLoc, lookupPincode } from '../../components/common/LocationSel
 import { mergeCategories } from '../../utils/storeCategories';
 import { useTheme } from '../../context/ThemeContext';
 import { resolveImageUrl } from '../../utils/imageUrl';
+import { useCommissionConfig } from '../../utils/platformFee';
 import { useTranslation, translateCategory, translateState, translateCity } from '../../i18n';
 
 const UPI_ID_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
@@ -49,9 +51,23 @@ export default function SellerSettingsScreen() {
   const { isDark } = useTheme();
   const { t, language } = useTranslation();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
+  const commissionConfig = useCommissionConfig();
 
   const [logoUri, setLogoUri] = useState<string | null>(store?.logo || null);
   const [logoAsset, setLogoAsset] = useState<any>(null);
+
+  // Razorpay Route activation can finish asynchronously (Razorpay review, or a
+  // webhook that never fired) after this app last saved it as pending/failed —
+  // re-check the live status whenever this screen is opened, so a status
+  // change made outside the app (e.g. "Activated" on the Razorpay dashboard)
+  // shows up here too instead of staying stuck on the stale saved value.
+  useFocusEffect(
+    useCallback(() => {
+      if (store?.razorpayAccountId && store?.razorpayRouteStatus !== 'active') {
+        storeApi.getRazorpayStatus().then(() => refresh()).catch(() => {});
+      }
+    }, [store?.razorpayAccountId, store?.razorpayRouteStatus, refresh])
+  );
 
   useEffect(() => {
     if (store?.logo) {
@@ -154,7 +170,7 @@ export default function SellerSettingsScreen() {
   const handleCitySelect = async (cityName: string) => {
     set('city', cityName);
     if (!cityName) return;
-    const pin = await lookupPincode(cityName);
+    const pin = await lookupPincode(cityName, form.state);
     if (pin) set('pinCode', pin);
   };
 
@@ -212,7 +228,7 @@ export default function SellerSettingsScreen() {
     try {
       const res = await storeApi.onboardRazorpay({
         legalBusinessName: form.legalBusinessName || store?.businessDetails?.legalBusinessName || form.name,
-        businessType: 'individual',
+        businessType: store?.businessDetails?.businessType || 'individual',
         pan: form.pan || store?.businessDetails?.pan || store?.pan,
         gstin: form.gstin || store?.businessDetails?.gstin || store?.gstin,
         bankAccount: {
@@ -231,6 +247,8 @@ export default function SellerSettingsScreen() {
       }
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to connect Razorpay Route.');
+      // Show the saved Failed / Pending status and its reason.
+      if (err?.response?.data?.data) await refresh();
     } finally {
       setOnboardingRoute(false);
     }
@@ -360,6 +378,7 @@ export default function SellerSettingsScreen() {
             value={form.state}
             placeholder={t('store.selectStatePlaceholder') || "Select State"}
             options={stateOptions}
+            editable
             onSelect={handleStateSelect}
           />
           <SelectField
@@ -369,6 +388,7 @@ export default function SellerSettingsScreen() {
             placeholder={form.state ? (t('store.selectCityPlaceholder') || 'Select City') : (t('store.selectStatePlaceholder') || 'Select state first')}
             options={cityOptions}
             disabled={!form.state}
+            editable
             onSelect={handleCitySelect}
           />
         </View>
@@ -376,8 +396,9 @@ export default function SellerSettingsScreen() {
         <Field
           label={t('store.pinCodeLabel') || "Pin Code"}
           value={form.pinCode}
-          onChangeText={(t: string) => set('pinCode', t)}
+          onChangeText={(t: string) => set('pinCode', t.replace(/\D/g, '').slice(0, 6))}
           keyboardType="numeric"
+          maxLength={6}
         />
 
         <View style={styles.divider} />
@@ -422,7 +443,7 @@ export default function SellerSettingsScreen() {
           <View style={[
             styles.routeBadge,
             store?.razorpayAccountId
-              ? (store?.razorpayRouteStatus !== 'under_review' && store?.razorpayRouteStatus !== 'rejected' && store?.razorpayRouteStatus !== 'suspended')
+              ? store?.razorpayRouteStatus === 'active'
                 ? styles.routeBadgeActive
                 : styles.routeBadgePending
               : styles.routeBadgeNone
@@ -430,20 +451,20 @@ export default function SellerSettingsScreen() {
             <Text style={[
               styles.routeBadgeText,
               store?.razorpayAccountId
-                ? (store?.razorpayRouteStatus !== 'under_review' && store?.razorpayRouteStatus !== 'rejected' && store?.razorpayRouteStatus !== 'suspended')
+                ? store?.razorpayRouteStatus === 'active'
                   ? styles.routeBadgeTextActive
                   : styles.routeBadgeTextPending
                 : styles.routeBadgeTextNone
             ]}>
-              {store?.razorpayAccountId
-                ? (store?.razorpayRouteStatus === 'under_review'
-                    ? 'ROUTE: UNDER REVIEW'
-                    : store?.razorpayRouteStatus === 'rejected'
-                      ? 'ROUTE: REJECTED'
-                      : store?.razorpayRouteStatus === 'suspended'
-                        ? 'ROUTE: SUSPENDED'
-                        : 'ROUTE: ACTIVE')
-                : 'ROUTE: NOT CONNECTED'}
+              {store?.razorpayRouteStatus === 'active'
+                ? 'ROUTE: ACTIVE'
+                : store?.razorpayRouteStatus === 'under_review' || store?.razorpayRouteStatus === 'created'
+                  ? 'ROUTE: PENDING'
+                  : store?.razorpayRouteStatus === 'rejected'
+                    ? 'ROUTE: FAILED'
+                    : store?.razorpayRouteStatus === 'suspended'
+                      ? 'ROUTE: SUSPENDED'
+                      : 'ROUTE: NOT CONNECTED'}
             </Text>
           </View>
         </View>
@@ -457,9 +478,25 @@ export default function SellerSettingsScreen() {
               <Text style={{ fontWeight: '700' }}>Account ID: </Text>{store.razorpayAccountId}
             </Text>
             <Text style={styles.routeInfoText}>
-              <Text style={{ fontWeight: '700' }}>Platform Commission: </Text>{store.commissionPercentage ?? 10}%
+              <Text style={{ fontWeight: '700' }}>Platform Commission: </Text>
+              {commissionConfig.loading
+                ? 'Loading…'
+                : commissionConfig.error
+                  ? 'Unavailable'
+                  : !commissionConfig.enabled
+                    ? 'Disabled'
+                    : commissionConfig.type === 'percentage'
+                      ? `${commissionConfig.value}%`
+                      : `₹${commissionConfig.value} flat`}
             </Text>
           </View>
+        ) : null}
+
+        {store?.razorpayOnboarding?.message && store?.razorpayRouteStatus !== 'active' ? (
+          <Text style={[styles.sectionHint, { color: store?.razorpayRouteStatus === 'under_review' || store?.razorpayRouteStatus === 'created' ? '#B45309' : '#BE123C' }]}>
+            {store.razorpayOnboarding.message}
+            {store?.razorpayRouteStatus === 'rejected' ? ' Re-enter your bank account number and IFSC code, then retry.' : ''}
+          </Text>
         ) : null}
 
         <Field
@@ -543,13 +580,14 @@ function Field({ label, style, ...props }: any) {
 }
 
 function SelectField({
-  label, value, placeholder, options, disabled, onSelect, style,
+  label, value, placeholder, options, disabled, onSelect, style, editable = false,
 }: {
   label: string;
   value: string;
   placeholder: string;
   options: { key: string; label: string; canonicalName?: string }[];
   disabled?: boolean;
+  editable?: boolean;
   style?: any;
   onSelect: (key: string, label: string) => void;
 }) {
@@ -563,16 +601,32 @@ function SelectField({
   return (
     <View style={[{ marginBottom: Spacing.md }, style]}>
       <Text style={styles.label}>{label}</Text>
-      <TouchableOpacity
-        style={[styles.input, styles.selectInput, disabled && styles.selectDisabled]}
-        onPress={() => !disabled && setOpen(true)}
-        disabled={disabled}
-      >
-        <Text style={displayLabel ? styles.selectValue : styles.selectPlaceholder} numberOfLines={1}>
-          {displayLabel || placeholder}
-        </Text>
-        <ChevronDown size={16} color={CustomerColors.textSecondary} />
-      </TouchableOpacity>
+      {editable ? (
+        <View style={[styles.input, styles.selectInput, disabled && styles.selectDisabled]}>
+          <TextInput
+            style={[styles.selectValue, { flex: 1, paddingVertical: 0 }]}
+            value={displayLabel}
+            placeholder={placeholder}
+            placeholderTextColor="#9CA3AF"
+            onChangeText={text => onSelect(text, text)}
+            editable={!disabled}
+          />
+          <TouchableOpacity onPress={() => !disabled && setOpen(true)} disabled={disabled} hitSlop={8}>
+            <ChevronDown size={16} color={CustomerColors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <TouchableOpacity
+          style={[styles.input, styles.selectInput, disabled && styles.selectDisabled]}
+          onPress={() => !disabled && setOpen(true)}
+          disabled={disabled}
+        >
+          <Text style={displayLabel ? styles.selectValue : styles.selectPlaceholder} numberOfLines={1}>
+            {displayLabel || placeholder}
+          </Text>
+          <ChevronDown size={16} color={CustomerColors.textSecondary} />
+        </TouchableOpacity>
+      )}
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setOpen(false)}>
@@ -607,7 +661,7 @@ function SelectField({
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   errorBox: {
     backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2',
     borderWidth: 1,

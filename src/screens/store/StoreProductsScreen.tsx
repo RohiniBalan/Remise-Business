@@ -295,17 +295,22 @@ export default function StoreProductsScreen() {
                 <Text style={styles.brandCountText}>{pt.brandCount} {pt.brandCount !== 1 ? (t.store.availableBrandsLabel || 'Brands') : (t.store.brandLabel || 'Brand')}</Text>
                 <Text style={styles.stock}>{t.store.productStock || 'Total Stock'}: {pt.totalStock} {((pt.stockUnit === 'Count' || !pt.stockUnit) && language === 'ta') ? 'எண்ணிக்கை' : (pt.stockUnit || 'Count')}</Text>
 
-                <View style={styles.brandList}>
-                  {visibleBrands.map((b: any, i: number) => (
-                    <View key={i} style={styles.brandRow}>
-                      <Text style={styles.brandRowName} numberOfLines={1}>{b.brand}</Text>
-                      <Text style={[styles.brandRowStock, b.stock < 5 && styles.stockLow]}>
-                        {b.stock} {((b.stockUnit === 'Count' || !b.stockUnit) && language === 'ta') ? 'எண்ணிக்கை' : (b.stockUnit || 'Count')}
-                      </Text>
-                    </View>
-                  ))}
-                  {extraCount > 0 && <Text style={styles.moreText}>+{extraCount} more</Text>}
-                </View>
+                {/* Per-brand breakdown only adds value once there's more than one
+                    brand to tell apart — for a single brand it just repeats the
+                    totals above and makes the card unnecessarily tall. */}
+                {brandRows.length > 1 && (
+                  <View style={styles.brandList}>
+                    {visibleBrands.map((b: any, i: number) => (
+                      <View key={i} style={styles.brandRow}>
+                        <Text style={styles.brandRowName} numberOfLines={1}>{b.brand}</Text>
+                        <Text style={[styles.brandRowStock, b.stock < 5 && styles.stockLow]}>
+                          {b.stock} {((b.stockUnit === 'Count' || !b.stockUnit) && language === 'ta') ? 'எண்ணிக்கை' : (b.stockUnit || 'Count')}
+                        </Text>
+                      </View>
+                    ))}
+                    {extraCount > 0 && <Text style={styles.moreText}>+{extraCount} more</Text>}
+                  </View>
+                )}
 
                 <TouchableOpacity
                   style={styles.manageBtn}
@@ -392,8 +397,8 @@ export default function StoreProductsScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
     toolbar: { flexDirection: 'row', gap: Spacing.sm, padding: Spacing.md },
     searchBox: {
       flex: 1,

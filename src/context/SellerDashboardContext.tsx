@@ -6,6 +6,7 @@ import { offersApi } from '../api/offersApi';
 import { storeProductApi } from '../api/storeProductApi';
 import { sellerOrderApi, sellerStoreApi, SellerOrder } from '../api/sellerApi';
 import { isValidPlacedOrder } from '../utils/orderValidation';
+import { setHiddenCategories } from '../utils/hiddenCategories';
 
 // Ported from client/app/store/seller/page.tsx's loadData(). Same two known
 // gaps as web (see seller-analytics.ts comments there): no buyer store
@@ -94,6 +95,7 @@ export function SellerDashboardProvider({ children }: { children: React.ReactNod
       s = storeRes.data.data;
       if (!s) throw Object.assign(new Error('no store'), { status: 404 });
       setStore(s);
+      setHiddenCategories(s?.hiddenCategories, s?.enabledCategories);
     } catch (err: any) {
       const status = err?.response?.status ?? err?.status;
       if (status === 404) {

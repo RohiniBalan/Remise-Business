@@ -299,6 +299,16 @@ export default function CheckoutScreen() {
 
   const isFormValid = isShippingValid && isBillingValid && !hasStoreDebt;
 
+  const getMinimumQuantity = (item: any) => {
+    const isWholesaleOrHome =
+      item.ownerRole === 'whole_saler' ||
+      item.ownerRole === 'wholesaler' ||
+      item.ownerRole === 'home_business' ||
+      item.storeType === 'whole_saler' ||
+      item.storeType === 'home_business';
+    return isWholesaleOrHome ? Math.max(1, Number(item.moq) || 1) : 1;
+  };
+
   const handlePayment = async () => {
     if (!token || !user) {
       setShowAuthModal(true);
@@ -581,8 +591,18 @@ export default function CheckoutScreen() {
                     ]}
                   >
                     <TouchableOpacity
-                      style={styles.qtyBtn}
-                      onPress={() => decreaseQuantity(item.id)}
+                      style={[
+                        styles.qtyBtn,
+                        item.quantity <= getMinimumQuantity(item) && {
+                          opacity: 0.35,
+                        },
+                      ]}
+                      onPress={() => {
+                        if (item.quantity > getMinimumQuantity(item)) {
+                          decreaseQuantity(item.id);
+                        }
+                      }}
+                      disabled={item.quantity <= getMinimumQuantity(item)}
                     >
                       <Minus
                         size={12}

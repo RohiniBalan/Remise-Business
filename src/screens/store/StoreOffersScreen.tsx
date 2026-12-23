@@ -69,6 +69,7 @@ export default function StoreOffersScreen() {
 
   return (
     <View style={styles.container}>
+      <Text style={styles.pageHeading}>{t('store.offersTab') || 'Offers'}</Text>
       <View style={styles.header}>
         <Text style={styles.count}>
           {offers.length} {offers.length !== 1 ? t('store.offersCountLabel') : t('store.offerCountLabel')}
@@ -85,8 +86,6 @@ export default function StoreOffersScreen() {
       <FlatList
         data={offers}
         keyExtractor={o => o._id}
-        numColumns={2}
-        columnWrapperStyle={{ gap: Spacing.sm }}
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.empty}>
@@ -131,7 +130,7 @@ export default function StoreOffersScreen() {
                   </Text>
                 </View>
                 <View style={styles.validRow}>
-                  <Clock size={9} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+                  <Clock size={11} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
                   <Text style={styles.validText}>
                     {t('store.validUntilPrefix')}{' '}
                     {new Date(offer.validUntil).toLocaleDateString(language === 'en' ? 'en-IN' : `${language}-IN`, {
@@ -145,7 +144,7 @@ export default function StoreOffersScreen() {
                     style={styles.editBtn}
                     onPress={() => navigation.navigate('NewOffer', { offer })}
                   >
-                    <Edit2 size={12} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
+                    <Edit2 size={13} color="#fff" />
                     <Text style={styles.editBtnText}>{t('store.editOfferBtn')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -153,8 +152,11 @@ export default function StoreOffersScreen() {
                     onPress={() => setDeleteTargetOffer(offer)}
                     disabled={deleting === offer._id}
                   >
-                    <Trash2 size={12} color={isDark ? '#F87171' : CustomerColors.primary} />
-                    <Text style={styles.deleteBtnText}>{t('store.deleteOfferBtn')}</Text>
+                    {deleting === offer._id ? (
+                      <ActivityIndicator size="small" color={isDark ? '#F87171' : CustomerColors.primary} />
+                    ) : (
+                      <Trash2 size={15} color={isDark ? '#F87171' : CustomerColors.primary} />
+                    )}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -209,18 +211,28 @@ export default function StoreOffersScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
     center: {
       flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+      backgroundColor: 'transparent',
+    },
+    pageHeading: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+      letterSpacing: -0.3,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.md,
     },
     header: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      padding: Spacing.md,
+      paddingHorizontal: Spacing.md,
+      paddingTop: Spacing.xs,
+      paddingBottom: Spacing.md,
     },
     count: { fontSize: FontSizes.sm, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary },
     newBtn: {
@@ -247,16 +259,23 @@ const getStyles = (isDark: boolean) =>
       textAlign: 'center',
     },
     card: {
-      flex: 1,
+      flexDirection: 'row',
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
-      borderRadius: BorderRadius.md,
+      borderRadius: BorderRadius.lg,
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
-      overflow: 'hidden',
+      padding: Spacing.sm,
       marginBottom: Spacing.sm,
     },
     cardExpired: { opacity: 0.7 },
-    imageWrap: { width: '100%', height: 120, backgroundColor: isDark ? '#1F2937' : '#F5F5F5', overflow: 'hidden', position: 'relative' },
+    imageWrap: {
+      width: 110,
+      height: 130,
+      borderRadius: BorderRadius.md,
+      backgroundColor: isDark ? '#1F2937' : '#F5F5F5',
+      overflow: 'hidden',
+      position: 'relative',
+    },
     image: { width: '100%', height: '100%' },
     discountBadge: {
       position: 'absolute',
@@ -287,20 +306,20 @@ const getStyles = (isDark: boolean) =>
       paddingVertical: 3,
       borderRadius: BorderRadius.pill,
     },
-    cardBody: { padding: Spacing.sm },
+    cardBody: { flex: 1, marginLeft: Spacing.sm, justifyContent: 'space-between' },
     title: {
-      fontSize: FontSizes.sm,
-      fontWeight: '700',
+      fontSize: FontSizes.base,
+      fontWeight: '800',
       color: isDark ? '#F9FAFB' : CustomerColors.black,
     },
     priceRow: {
       flexDirection: 'row',
       alignItems: 'baseline',
       gap: 6,
-      marginTop: 4,
+      marginTop: 6,
     },
     price: {
-      fontSize: FontSizes.base,
+      fontSize: FontSizes.lg,
       fontWeight: '800',
       color: isDark ? '#2DD4BF' : CustomerColors.teal700,
     },
@@ -315,43 +334,36 @@ const getStyles = (isDark: boolean) =>
       gap: 4,
       marginTop: 4,
     },
-    validText: { fontSize: 10, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary },
+    validText: { fontSize: 11, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary },
     footerRow: {
       flexDirection: 'row',
-      justifyContent: 'space-between',
       alignItems: 'center',
+      gap: Spacing.sm,
       marginTop: Spacing.sm,
-      paddingTop: Spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: isDark ? '#1F2937' : '#F5F5F5',
     },
     editBtn: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: BorderRadius.sm,
-      backgroundColor: isDark ? 'rgba(45,212,191,0.1)' : '#DFF1F1',
+      justifyContent: 'center',
+      gap: 6,
+      flex: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: BorderRadius.pill,
+      backgroundColor: CustomerColors.primary,
     },
     editBtnText: {
-      fontSize: 10,
-      fontWeight: '700',
-      color: isDark ? '#2DD4BF' : CustomerColors.teal700,
+      fontSize: FontSizes.xs,
+      fontWeight: '800',
+      color: '#fff',
     },
     deleteBtn: {
-      flexDirection: 'row',
+      width: 34,
+      height: 34,
       alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: BorderRadius.sm,
-      backgroundColor: isDark ? 'rgba(239,68,68,0.1)' : '#FEE2E2',
-    },
-    deleteBtnText: {
-      fontSize: 10,
-      fontWeight: '700',
-      color: isDark ? '#F87171' : CustomerColors.primary,
+      justifyContent: 'center',
+      borderRadius: BorderRadius.pill,
+      backgroundColor: isDark ? 'rgba(239,68,68,0.12)' : '#FEE2E2',
     },
     privateBadge: { position: 'absolute', top: 6, right: 6, maxWidth: '70%', backgroundColor: '#7C3AED', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
     privateBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },

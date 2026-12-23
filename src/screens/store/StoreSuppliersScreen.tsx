@@ -273,48 +273,17 @@ export default function StoreSuppliersScreen() {
 
   const titleGroups: TitleGroup[] = groupByTitle(groups);
 
-  const gridData: any[] =
-    titleGroups.length % 2 !== 0
-      ? [...titleGroups, { titleKey: '__filler__', __filler: true }]
-      : titleGroups;
-
   return (
     <View style={styles.container}>
-      <View style={styles.viewToggle}>
+      <View style={styles.screenHeader}>
+        <Text style={styles.screenTitle}>{t.store.suppliersPageTitle || 'Suppliers'}</Text>
         <TouchableOpacity
-          style={[
-            styles.toggleBtn,
-            view === 'browse' && styles.toggleBtnActive,
-          ]}
-          onPress={() => setView('browse')}
+          style={styles.viewSwitchBtn}
+          onPress={() => setView(view === 'browse' ? 'orders' : 'browse')}
           activeOpacity={0.8}
         >
-          <Text
-            style={[
-              styles.toggleText,
-              view === 'browse' && styles.toggleTextActive,
-            ]}
-            numberOfLines={1}
-          >
-            {t.store.browseSuppliersTab}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.toggleBtn,
-            view === 'orders' && styles.toggleBtnActive,
-          ]}
-          onPress={() => setView('orders')}
-          activeOpacity={0.8}
-        >
-          <Text
-            style={[
-              styles.toggleText,
-              view === 'orders' && styles.toggleTextActive,
-            ]}
-            numberOfLines={1}
-          >
-            {t.store.myOrdersTab}
+          <Text style={styles.viewSwitchBtnText} numberOfLines={1}>
+            {view === 'browse' ? t.store.myOrdersTab : t.store.browseSuppliersTab}
           </Text>
         </TouchableOpacity>
       </View>
@@ -467,27 +436,6 @@ export default function StoreSuppliersScreen() {
             </View>
           )}
 
-          {/* Explore Mode Informative Banner */}
-          {mode === 'explore' && (
-            <View style={styles.exploreBanner}>
-              <View style={styles.exploreBannerLeft}>
-                <Compass size={15} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
-                <Text style={styles.exploreBannerText}>
-                  Showing products outside your store catalog.
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => {
-                  setMode('my_categories');
-                  setCategoryFilter('');
-                }}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.exploreBannerLink}>My Categories &rarr;</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
           {loading ? (
             <ActivityIndicator
               style={{ marginTop: Spacing.xl }}
@@ -496,10 +444,8 @@ export default function StoreSuppliersScreen() {
             />
           ) : (
             <FlatList
-              data={gridData}
+              data={titleGroups}
               keyExtractor={tg => tg.titleKey}
-              numColumns={2}
-              columnWrapperStyle={{ gap: Spacing.sm }}
               contentContainerStyle={styles.list}
               ListEmptyComponent={
                 <View style={styles.empty}>
@@ -546,8 +492,6 @@ export default function StoreSuppliersScreen() {
                 </View>
               }
               renderItem={({ item: tg }) => {
-                if (tg.__filler)
-                  return <View style={[styles.card, styles.cardFiller]} />;
                 const img = resolveImageUrl(tg.image) || '';
                 const itemCategory = tg.brands?.[0]?.category;
                 return (
@@ -573,21 +517,25 @@ export default function StoreSuppliersScreen() {
                       <Text style={styles.subText} numberOfLines={1}>
                         {t.store.availableBrandsLabel} ({tg.brandCount})
                       </Text>
-                      <Text style={styles.startingFrom}>{t.store.startingFromLabel}</Text>
-                      <Text style={styles.price}>₹{tg.lowestPrice}</Text>
-                      <TouchableOpacity
-                        style={styles.viewBrandsBtn}
-                        onPress={() =>
-                          navigation.navigate('SupplierBrands', {
-                            titleGroup: tg,
-                          })
-                        }
-                        activeOpacity={0.8}
-                      >
-                        <Text style={styles.viewBrandsBtnText} numberOfLines={1}>
-                          {t.store.viewBrandsBtn}
-                        </Text>
-                      </TouchableOpacity>
+                      <View style={styles.cardBottomRow}>
+                        <View>
+                          <Text style={styles.startingFrom}>{t.store.startingFromLabel}</Text>
+                          <Text style={styles.price}>₹{tg.lowestPrice}</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.viewBrandsBtn}
+                          onPress={() =>
+                            navigation.navigate('SupplierBrands', {
+                              titleGroup: tg,
+                            })
+                          }
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.viewBrandsBtnText} numberOfLines={1}>
+                            {t.store.viewBrandsBtn}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   </View>
                 );
@@ -865,7 +813,7 @@ function SelectField({
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   errorText: {
     color: CustomerColors.primary,
     backgroundColor: isDark ? '#7F1D1D' : CustomerColors.dangerBg,
@@ -874,45 +822,41 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     borderRadius: BorderRadius.md,
     fontSize: FontSizes.sm,
   },
-  viewToggle: {
+  screenHeader: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.xs,
+    gap: Spacing.sm,
   },
-  toggleBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderRadius: BorderRadius.md,
-    backgroundColor: isDark ? '#111827' : CustomerColors.white,
-    borderWidth: 1,
-    borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
+  screenTitle: {
+    fontSize: FontSizes.xl,
+    fontWeight: '800',
+    color: isDark ? '#FFFFFF' : CustomerColors.black,
   },
-  toggleBtnActive: {
-    backgroundColor: CustomerColors.primary,
-    borderColor: CustomerColors.primary,
+  viewSwitchBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.pill,
+    backgroundColor: isDark ? '#0f766e' : CustomerColors.teal600,
   },
-  toggleText: {
-    fontSize: FontSizes.sm,
+  viewSwitchBtnText: {
+    fontSize: FontSizes.xs,
     fontWeight: '700',
-    color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
-    textAlign: 'center',
+    color: '#fff',
   },
-  toggleTextActive: { color: '#fff' },
   filterRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
     paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   typeBtn: {
     flex: 1,
-    minHeight: 46,
-    paddingVertical: 8,
+    minHeight: 40,
+    paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
@@ -938,7 +882,7 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     borderRadius: BorderRadius.md,
     padding: 3,
     marginHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
     borderWidth: 1,
     borderColor: isDark ? '#374151' : '#E2E8F0',
   },
@@ -948,7 +892,7 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 9,
+    paddingVertical: 7,
     borderRadius: BorderRadius.sm,
   },
   modeBtnActive: {
@@ -966,39 +910,6 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
   },
   modeBtnTextActive: {
     color: '#FFFFFF',
-  },
-  exploreBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: isDark ? '#042f2e' : '#F0FDFA',
-    borderWidth: 1,
-    borderColor: isDark ? '#115e59' : '#99F6E4',
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    marginHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
-    gap: Spacing.sm,
-  },
-  exploreBannerLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  exploreBannerText: {
-    flex: 1,
-    fontSize: 11,
-    color: isDark ? '#5EEAD4' : '#0F766E',
-    lineHeight: 16,
-    fontWeight: '500',
-  },
-  exploreBannerLink: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: isDark ? '#2DD4BF' : CustomerColors.teal700,
-    textDecorationLine: 'underline',
   },
   categoryBadge: {
     alignSelf: 'flex-start',
@@ -1057,9 +968,9 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     borderColor: isDark ? '#374151' : CustomerColors.steelBorder,
     borderRadius: BorderRadius.md,
     marginHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
     paddingHorizontal: Spacing.md,
-    minHeight: 46,
+    minHeight: 42,
   },
   searchInput: {
     flex: 1,
@@ -1084,18 +995,20 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     lineHeight: 20,
   },
   card: {
-    flex: 1,
+    flexDirection: 'row',
     backgroundColor: isDark ? '#111827' : CustomerColors.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
     overflow: 'hidden',
     marginBottom: Spacing.sm,
+    padding: Spacing.sm,
+    gap: Spacing.sm,
   },
-  cardFiller: { backgroundColor: 'transparent', borderWidth: 0 },
   imageWrap: {
-    width: '100%',
-    aspectRatio: 1,
+    width: 90,
+    height: 90,
+    borderRadius: BorderRadius.md,
     overflow: 'hidden',
     backgroundColor: isDark ? '#1F2937' : '#F5F5F5',
     alignItems: 'center',
@@ -1103,7 +1016,6 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
   },
   image: { width: '100%', height: '100%' },
   cardBody: {
-    padding: Spacing.sm,
     flex: 1,
     justifyContent: 'space-between',
   },
@@ -1112,35 +1024,36 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     fontWeight: '700',
     color: isDark ? '#FFFFFF' : CustomerColors.black,
     lineHeight: 18,
-    minHeight: 36,
   },
   subText: {
     fontSize: FontSizes.xs,
     color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
     marginTop: 2,
   },
-  startingFrom: { fontSize: 10, color: isDark ? '#6B7280' : '#9CA3AF', marginTop: 4 },
+  cardBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: Spacing.xs,
+  },
+  startingFrom: { fontSize: 10, color: isDark ? '#6B7280' : '#9CA3AF' },
   price: {
     fontSize: FontSizes.base,
     fontWeight: '800',
     color: isDark ? '#2DD4BF' : CustomerColors.teal700,
   },
   viewBrandsBtn: {
-    marginTop: Spacing.sm,
     backgroundColor: isDark ? '#0f766e' : CustomerColors.teal600,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
-    borderRadius: BorderRadius.sm,
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    width: '100%',
   },
   viewBrandsBtnText: {
     color: '#fff',
     fontWeight: '700',
     fontSize: FontSizes.xs,
-    textAlign: 'center',
-    width: '100%',
   },
   orderCard: {
     backgroundColor: isDark ? '#111827' : CustomerColors.white,

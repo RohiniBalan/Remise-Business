@@ -62,10 +62,10 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'dark',
-  isDark: true,
-  isLight: false,
-  colors: DarkThemeColors,
+  theme: 'light',
+  isDark: false,
+  isLight: true,
+  colors: LightThemeColors,
   toggleTheme: () => {},
   setTheme: () => {},
 });
@@ -73,7 +73,8 @@ const ThemeContext = createContext<ThemeContextType>({
 export const useTheme = () => useContext(ThemeContext);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>('dark');
+  // Light is the default; dark only applies once the user picks it (saved choice wins).
+  const [theme, setThemeState] = useState<ThemeMode>('light');
 
   useEffect(() => {
     storage.getTheme().then((saved) => {

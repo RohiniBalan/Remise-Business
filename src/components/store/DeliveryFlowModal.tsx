@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -34,6 +34,11 @@ import {
   RotateCcw,
 } from 'lucide-react-native';
 import { smartOrderApi } from '../../api/smartOrderApi';
+import type {
+  ForwardServiceabilityResult,
+  ForwardShipmentDetails,
+  ForwardTrackingResult,
+} from '../../api/smartOrderApi';
 import { offersApi } from '../../api/offersApi';
 import { useTheme } from '../../context/ThemeContext';
 import { useTranslation, useDeliveryTranslations } from '../../i18n';
@@ -45,6 +50,11 @@ import {
   Shadows,
 } from '../../styles/theme';
 import { GATEWAY_URL } from '../../api/endpoints';
+
+// Reversible switch: when false, new dispatches go through Shadowfax Forward
+// Logistics (courier) instead of Shadowfax Hyperlocal. Existing Hyperlocal
+// orders/stages (searching, accepted, cancel, retry) keep working either way.
+const ENABLE_HYPERLOCAL_DISPATCH = false;
 
 interface DeliveryFlowModalProps {
   order: any;
@@ -90,6 +100,8 @@ export default function DeliveryFlowModal({
     | 'link_generated'
     | 'network_enrolled_done'
     | 'confirm_remise_request'
+    | 'confirm_forward_request'
+    | 'forward_created'
     | 'searching'
     | 'accepted'
     | 'unavailable'
@@ -114,6 +126,111 @@ export default function DeliveryFlowModal({
   const [estimatedEta, setEstimatedEta] = useState<string | null>(null);
 
   const orderId = order?.orderId || order?._id || order?.id || '';
+
+  // ── Shadowfax Forward Logistics (courier) state ──
+  const [packageWeight, setPackageWeight] = useState('0.5');
+  const [forwardChecking, setForwardChecking] = useState(false);
+  const [forwardService, setForwardService] =
+    useState<ForwardServiceabilityResult | null>(null);
+  const [forwardCheckError, setForwardCheckError] = useState('');
+  const [forwardCheckNonce, setForwardCheckNonce] = useState(0);
+  const [forwardDetails, setForwardDetails] =
+    useState<ForwardShipmentDetails | null>(null);
+  const [forwardTracking, setForwardTracking] =
+    useState<ForwardTrackingResult | null>(null);
+  const [forwardTrackingLoading, setForwardTrackingLoading] = useState(false);
+  const [forwardTrackingError, setForwardTrackingError] = useState('');
+  const [dispatchUncertain, setDispatchUncertain] = useState(false);
+  // Synchronous locks (state updates are async, a double tap could slip past `loading`)
+  const dispatchLockRef = useRef(false);
+  const serviceabilityInFlightRef = useRef(false);
+  const trackingInFlightRef = useRef(false);
+
+  // Reset Forward state when a different order is opened
+  useEffect(() => {
+    setPackageWeight('0.5');
+    setForwardService(null);
+    setForwardCheckError('');
+    setForwardDetails(null);
+    setForwardTracking(null);
+    setForwardTrackingError('');
+    setDispatchUncertain(false);
+    dispatchLockRef.current = false;
+  }, [orderId]);
+
+  // Forward serviceability: runs only when the store owner reaches the
+  // confirm step (never on open/refresh) and never twice concurrently.
+  useEffect(() => {
+    if (!visible || stage !== 'confirm_forward_request' || !orderId) return;
+    if (serviceabilityInFlightRef.current) return;
+    let active = true;
+    serviceabilityInFlightRef.current = true;
+    setForwardChecking(true);
+    setForwardService(null);
+    setForwardCheckError('');
+    smartOrderApi
+      .checkForwardServiceability(orderId)
+      .then((res: any) => {
+        if (!active) return;
+        if (res.data?.success && res.data.data) {
+          setForwardService(res.data.data as ForwardServiceabilityResult);
+        } else {
+          setForwardCheckError(
+            res.data?.message || 'Serviceability check failed',
+          );
+        }
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        setForwardCheckError(
+          err?.response?.data?.message ||
+            err?.message ||
+            'Serviceability check failed',
+        );
+      })
+      .finally(() => {
+        serviceabilityInFlightRef.current = false;
+        if (active) setForwardChecking(false);
+      });
+    return () => {
+      active = false;
+      serviceabilityInFlightRef.current = false;
+    };
+  }, [visible, stage, orderId, forwardCheckNonce]);
+
+  // Read-only courier tracking (GET) for an existing Forward shipment
+  const loadForwardTracking = async () => {
+    if (!orderId || trackingInFlightRef.current) return;
+    trackingInFlightRef.current = true;
+    setForwardTrackingLoading(true);
+    setForwardTrackingError('');
+    try {
+      const res = await smartOrderApi.getForwardTracking(orderId);
+      if (res.data?.success && res.data.data) {
+        setForwardTracking(res.data.data as ForwardTrackingResult);
+      } else {
+        setForwardTrackingError(
+          res.data?.message || 'Live courier tracking is unavailable',
+        );
+      }
+    } catch (err: any) {
+      setForwardTrackingError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Live courier tracking is unavailable',
+      );
+    } finally {
+      trackingInFlightRef.current = false;
+      setForwardTrackingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (visible && stage === 'forward_created' && orderId) {
+      loadForwardTracking();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, stage, orderId]);
 
   // Dynamic serviceability check when confirming Shadowfax request
   useEffect(() => {
@@ -152,7 +269,10 @@ export default function DeliveryFlowModal({
       const status = order.deliveryStatus;
       const mode = order.deliveryMode;
 
-      if (status === 'Searching') {
+      if (order.deliveryProvider === 'shadowfax_forward') {
+        // Forward (courier) orders are managed separately from Hyperlocal
+        setStage('forward_created');
+      } else if (status === 'Searching') {
         setStage('searching');
       } else if (
         [
@@ -172,7 +292,10 @@ export default function DeliveryFlowModal({
       } else if (mode === 'self_arrange') {
         setStage('self_arranged');
       } else {
-        setStage('initial');
+        // Keep the owner on the Forward confirm step if the parent refreshes the order
+        setStage(prev =>
+          prev === 'confirm_forward_request' ? prev : 'initial',
+        );
       }
 
       setDeliveryPersonName(order.deliveryPerson?.name || '');
@@ -390,6 +513,92 @@ export default function DeliveryFlowModal({
       setLoading(false);
     }
   };
+  // Shadowfax Forward: explicit, confirmed dispatch (never automatic)
+  const submitForwardShipment = async (weight: number) => {
+    if (dispatchLockRef.current) return;
+    dispatchLockRef.current = true;
+    let keepLocked = false;
+    try {
+      setLoading(true);
+      setErrorMessage('');
+      const res = await smartOrderApi.createForwardShipment(orderId, {
+        actualWeight: weight,
+      });
+      if (res.data?.success) {
+        keepLocked = true;
+        setForwardDetails((res.data.data as ForwardShipmentDetails) || null);
+        setStage('forward_created');
+        if (onRefresh) onRefresh();
+      } else {
+        setErrorMessage(
+          res.data?.message || 'Failed to create Shadowfax Forward shipment',
+        );
+      }
+    } catch (err: any) {
+      const httpStatus = err?.response?.status;
+      const code = err?.response?.data?.code;
+      if (httpStatus === 409 && code === 'SHIPMENT_ALREADY_EXISTS') {
+        // Idempotent: a shipment already exists, show it instead of failing
+        keepLocked = true;
+        setForwardDetails(
+          (err.response.data?.data as ForwardShipmentDetails) || null,
+        );
+        setStage('forward_created');
+        if (onRefresh) onRefresh();
+      } else if (httpStatus === 409 && code === 'SHIPMENT_CREATION_IN_PROGRESS') {
+        setErrorMessage(
+          err.response.data?.message ||
+            'Shipment creation is already in progress. Please wait and refresh.',
+        );
+      } else if (!err?.response) {
+        // Timeout / network loss: the courier may still have created the shipment
+        keepLocked = true;
+        setDispatchUncertain(true);
+        setErrorMessage(
+          'No response from the server, so it is unknown whether the shipment was created. Do not retry yet: refresh the order and check for an AWB first.',
+        );
+      } else {
+        setErrorMessage(
+          err?.response?.data?.message ||
+            err?.message ||
+            'Failed to create Shadowfax Forward shipment',
+        );
+      }
+    } finally {
+      if (!keepLocked) dispatchLockRef.current = false;
+      setLoading(false);
+    }
+  };
+
+  const handleCreateForwardShipment = () => {
+    if (dispatchLockRef.current || loading || dispatchUncertain) return;
+    const weight = parseFloat(packageWeight);
+    if (!Number.isFinite(weight) || weight <= 0) {
+      setErrorMessage('Enter a valid package weight in kg (greater than 0).');
+      return;
+    }
+    if (forwardService?.serviceable !== true) {
+      setErrorMessage(
+        'Courier serviceability has not been confirmed for this destination.',
+      );
+      return;
+    }
+    Alert.alert(
+      'Dispatch via Shadowfax Express?',
+      `Create a courier shipment for order #${displayOrderId} (${weight} kg)? This generates an AWB with the courier.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Dispatch', onPress: () => submitForwardShipment(weight) },
+      ],
+    );
+  };
+
+  const openExternalUrl = (url?: string | null) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      Linking.openURL(url).catch(() => {});
+    }
+  };
+
   const handleSelfArrange = async () => {
     try {
       setLoading(true);
@@ -650,7 +859,32 @@ export default function DeliveryFlowModal({
                   {tDeliv.chooseOptionSub}
                 </Text>
 
-                {/* Option 1: Request Remise Delivery Partner */}
+                {/* Option 1: Shadowfax Forward courier (default) or legacy Hyperlocal partner */}
+                {!ENABLE_HYPERLOCAL_DISPATCH && (
+                  <TouchableOpacity
+                    style={styles.optionCardPrimary}
+                    onPress={() => setStage('confirm_forward_request')}
+                  >
+                    <View
+                      style={[
+                        styles.optionIconPrimary,
+                        { backgroundColor: '#0284C7' },
+                      ]}
+                    >
+                      <Truck size={20} color="#FFFFFF" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.optionTitlePrimary}>
+                        Shadowfax Express Courier
+                      </Text>
+                      <Text style={styles.optionSubPrimary}>
+                        Courier pickup and delivery with AWB tracking
+                      </Text>
+                    </View>
+                    <ArrowRight size={16} color="#0284C7" />
+                  </TouchableOpacity>
+                )}
+                {ENABLE_HYPERLOCAL_DISPATCH && (
                 <TouchableOpacity
                   style={styles.optionCardPrimary}
                   onPress={() => setStage('confirm_remise_request')}
@@ -690,6 +924,7 @@ export default function DeliveryFlowModal({
                   </View>
                   <ArrowRight size={16} color="#4F46E5" />
                 </TouchableOpacity>
+                )}
 
                 {/* Option 2: Enable Network for Store */}
                 <TouchableOpacity
@@ -777,7 +1012,13 @@ export default function DeliveryFlowModal({
                         alignItems: 'center',
                       },
                     ]}
-                    onPress={() => setStage('confirm_remise_request')}
+                    onPress={() =>
+                      setStage(
+                        ENABLE_HYPERLOCAL_DISPATCH
+                          ? 'confirm_remise_request'
+                          : 'confirm_forward_request',
+                      )
+                    }
                   >
                     <Text style={styles.primaryActionBtnText}>
                       {tDeliv.requestForOrderBtn}
@@ -879,6 +1120,325 @@ export default function DeliveryFlowModal({
             )}
 
             {/* ── STAGE 6: Searching Drivers State ── */}
+            {/* Shadowfax Forward: confirm dispatch */}
+            {stage === 'confirm_forward_request' && (
+              <View style={styles.stageWrap}>
+                <TouchableOpacity
+                  style={styles.backBtn}
+                  onPress={() => setStage('no_person')}
+                  disabled={loading}
+                >
+                  <ChevronLeft
+                    size={14}
+                    color={isDark ? '#9CA3AF' : '#6B7280'}
+                  />
+                  <Text style={styles.backBtnText}>{tDeliv.back}</Text>
+                </TouchableOpacity>
+
+                <Text style={styles.sectionTitle}>Shadowfax Express Dispatch</Text>
+                <Text style={styles.sectionSub}>
+                  Check courier coverage, enter the package weight, then dispatch.
+                </Text>
+
+                <View style={styles.summaryCard}>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>{tDeliv.orderIdLabel}</Text>
+                    <Text style={styles.summaryValue}>#{displayOrderId}</Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>{tDeliv.dropAddressLabel}</Text>
+                    <Text
+                      style={[styles.summaryValue, { flex: 1, textAlign: 'right' }]}
+                      numberOfLines={2}
+                    >
+                      {dropAddress}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Courier coverage</Text>
+                    {forwardChecking ? (
+                      <ActivityIndicator size="small" color="#0284C7" />
+                    ) : forwardService?.serviceable === true ? (
+                      <Text style={[styles.summaryValue, { color: '#059669' }]}>
+                        Serviceable
+                        {forwardService.serviceTier
+                          ? ` · ${String(forwardService.serviceTier).toUpperCase()}`
+                          : ''}
+                      </Text>
+                    ) : forwardService?.serviceable === false ? (
+                      <Text style={[styles.summaryValue, { color: '#DC2626' }]}>
+                        Not serviceable
+                      </Text>
+                    ) : (
+                      <Text style={styles.summaryValue}>Unknown</Text>
+                    )}
+                  </View>
+                  {forwardService?.serviceable === true &&
+                  forwardService.deliveryDays != null ? (
+                    <View style={styles.summaryRow}>
+                      <Text style={styles.summaryLabel}>Est. delivery</Text>
+                      <Text style={styles.summaryValue}>
+                        ~{forwardService.deliveryDays} day(s)
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                {forwardService?.serviceable === false ? (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>
+                      {forwardService.reason ||
+                        'This destination pincode is not serviceable by the courier.'}
+                    </Text>
+                  </View>
+                ) : null}
+                {forwardCheckError ? (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>{forwardCheckError}</Text>
+                  </View>
+                ) : null}
+
+                {!forwardChecking &&
+                (forwardCheckError || forwardService?.serviceable === false) ? (
+                  <TouchableOpacity
+                    style={styles.selfArrangeBtn}
+                    onPress={() => setForwardCheckNonce(n => n + 1)}
+                    disabled={loading}
+                  >
+                    <Text style={styles.selfArrangeBtnText}>
+                      Re-check serviceability
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Package weight (kg)</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={packageWeight}
+                    onChangeText={setPackageWeight}
+                    placeholder="0.5"
+                    keyboardType="decimal-pad"
+                    editable={!loading && !dispatchUncertain}
+                    placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+                  />
+                </View>
+
+                {dispatchUncertain ? (
+                  <TouchableOpacity
+                    style={styles.selfArrangeBtn}
+                    onPress={() => {
+                      if (onRefresh) onRefresh();
+                    }}
+                  >
+                    <Text style={styles.selfArrangeBtnText}>
+                      Refresh order and check for AWB
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  style={[
+                    styles.primaryActionBtn,
+                    { backgroundColor: '#0284C7' },
+                    (loading ||
+                      forwardChecking ||
+                      dispatchUncertain ||
+                      forwardService?.serviceable !== true) && { opacity: 0.5 },
+                  ]}
+                  onPress={handleCreateForwardShipment}
+                  disabled={
+                    loading ||
+                    forwardChecking ||
+                    dispatchUncertain ||
+                    forwardService?.serviceable !== true
+                  }
+                >
+                  {loading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.primaryActionBtnText}>
+                      Dispatch via Shadowfax Express
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Shadowfax Forward: shipment details & management (read-only status) */}
+            {stage === 'forward_created' &&
+              (() => {
+                const fd: ForwardShipmentDetails = {
+                  ...(order.shadowfaxForwardDetails || {}),
+                  ...(forwardDetails || {}),
+                };
+                const awb = forwardTracking?.awbNumber || fd.awbNumber || '';
+                const trackingUrl =
+                  forwardTracking?.trackingUrl || fd.trackingUrl || '';
+                const carrierStatus =
+                  forwardTracking?.tracking?.status ||
+                  forwardTracking?.status ||
+                  fd.status ||
+                  '';
+                const location =
+                  forwardTracking?.tracking?.currentLocation ||
+                  fd.currentLocation ||
+                  '';
+                const history = forwardTracking?.tracking?.trackingHistory || [];
+                return (
+                  <View style={styles.stageWrap}>
+                    <View
+                      style={[
+                        styles.driverCard,
+                        isDark ? { backgroundColor: '#082f49' } : { backgroundColor: '#F0F9FF' },
+                      ]}
+                    >
+                      <View style={styles.driverRow}>
+                        <View
+                          style={[styles.driverAvatar, { backgroundColor: '#0284C7' }]}
+                        >
+                          <Truck size={18} color="#FFFFFF" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.driverName}>Shadowfax Express</Text>
+                          <Text style={styles.driverVehicle}>
+                            AWB: {awb || 'Pending'}
+                          </Text>
+                        </View>
+                        {awb ? (
+                          <TouchableOpacity
+                            style={[styles.callBtn, { backgroundColor: '#0284C7' }]}
+                            onPress={() =>
+                              Share.share({
+                                message: `Shadowfax AWB ${awb}${
+                                  trackingUrl ? `\nTrack: ${trackingUrl}` : ''
+                                }`,
+                              }).catch(() => {})
+                            }
+                          >
+                            <Share2 size={12} color="#FFFFFF" />
+                            <Text style={styles.callBtnText}>Share</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.driverFooter}>
+                        <Text style={styles.driverMilestoneText}>
+                          Status: {carrierStatus || currentStatus}
+                        </Text>
+                        {fd.serviceTier ? (
+                          <Text style={styles.driverEtaText}>
+                            {String(fd.serviceTier).toUpperCase()}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {fd.routingCode ? (
+                        <Text style={styles.driverVehicle}>
+                          Routing hub: {fd.routingCode}
+                        </Text>
+                      ) : null}
+                      {location ? (
+                        <Text style={styles.driverVehicle}>
+                          Current location: {location}
+                        </Text>
+                      ) : null}
+                      {fd.deliveryDays != null ? (
+                        <Text style={styles.driverVehicle}>
+                          Est. delivery: ~{fd.deliveryDays} day(s)
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.shareButtonsRow}>
+                      {trackingUrl ? (
+                        <TouchableOpacity
+                          style={[styles.openPortalBtn, { flex: 1 }]}
+                          onPress={() => openExternalUrl(trackingUrl)}
+                        >
+                          <ExternalLink
+                            size={14}
+                            color={isDark ? '#E5E7EB' : '#374151'}
+                          />
+                          <Text style={styles.openPortalBtnText}>Track</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {fd.labelUrl ? (
+                        <TouchableOpacity
+                          style={[styles.openPortalBtn, { flex: 1 }]}
+                          onPress={() => openExternalUrl(fd.labelUrl)}
+                        >
+                          <ExternalLink
+                            size={14}
+                            color={isDark ? '#E5E7EB' : '#374151'}
+                          />
+                          <Text style={styles.openPortalBtnText}>Shipping label</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <TouchableOpacity
+                        style={[styles.openPortalBtn, { flex: 1 }]}
+                        onPress={() => {
+                          loadForwardTracking();
+                          if (onRefresh) onRefresh();
+                        }}
+                        disabled={forwardTrackingLoading}
+                      >
+                        {forwardTrackingLoading ? (
+                          <ActivityIndicator size="small" color="#0284C7" />
+                        ) : (
+                          <Text style={styles.openPortalBtnText}>Refresh</Text>
+                        )}
+                      </TouchableOpacity>
+                    </View>
+
+                    {forwardTrackingError ? (
+                      <View style={styles.errorBox}>
+                        <Text style={styles.errorText}>{forwardTrackingError}</Text>
+                      </View>
+                    ) : null}
+
+                    <Text
+                      style={[
+                        styles.sectionTitle,
+                        { fontSize: FontSizes.xs + 1, marginTop: 4 },
+                      ]}
+                    >
+                      Shipment history
+                    </Text>
+                    {history.length === 0 ? (
+                      <Text style={styles.sectionSub}>
+                        No courier scans yet. Status updates arrive from the
+                        courier automatically and cannot be changed manually.
+                      </Text>
+                    ) : (
+                      <View style={styles.milestoneList}>
+                        {history.map((h, idx) => (
+                          <View key={`${h.status}-${idx}`} style={styles.milestoneItem}>
+                            <View style={[styles.milestoneDot, styles.milestoneDotDone]}>
+                              <Check size={10} color="#FFFFFF" />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.milestoneItemText}>
+                                {h.status}
+                                {h.location ? ` · ${h.location}` : ''}
+                              </Text>
+                              {h.timestamp ? (
+                                <Text style={styles.driverVehicle}>
+                                  {new Date(h.timestamp).toLocaleString()}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                    <Text style={styles.sectionSub}>
+                      Courier status is synchronized automatically; manual status
+                      changes are disabled for courier shipments.
+                    </Text>
+                  </View>
+                );
+              })()}
+
             {stage === 'searching' && (
               <View style={styles.stageWrap}>
                 <View style={styles.centerIconWrap}>
@@ -933,16 +1493,12 @@ export default function DeliveryFlowModal({
 
                 {/* Cancel Shadowfax Request */}
                 <TouchableOpacity
-                  style={{
-                    marginTop: 12,
-                    paddingVertical: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
+                  style={styles.cancelDeliveryBtn}
                   onPress={handleCancelShadowfaxDelivery}
                   disabled={loading}
+                  activeOpacity={0.7}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#EF4444' }}>
+                  <Text style={styles.cancelDeliveryBtnText}>
                     Cancel Delivery Request
                   </Text>
                 </TouchableOpacity>
@@ -1582,6 +2138,25 @@ const getStyles = (isDark: boolean) =>
     },
     doneBtnText: {
       color: '#FFFFFF',
+      fontSize: FontSizes.xs,
+      fontWeight: '700',
+      textAlign: 'center',
+      alignSelf: 'center',
+    },
+    cancelDeliveryBtn: {
+      backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+      borderWidth: 1,
+      borderColor: isDark ? '#374151' : '#E5E7EB',
+      borderRadius: BorderRadius.md,
+      paddingVertical: 12,
+      paddingHorizontal: Spacing.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: Spacing.sm,
+      width: '100%',
+    },
+    cancelDeliveryBtnText: {
+      color: isDark ? '#F87171' : '#DC2626',
       fontSize: FontSizes.xs,
       fontWeight: '700',
       textAlign: 'center',

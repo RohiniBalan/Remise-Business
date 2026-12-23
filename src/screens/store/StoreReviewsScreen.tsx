@@ -113,6 +113,7 @@ export default function StoreReviewsScreen() {
 
   return (
     <View style={styles.container}>
+      <Text style={styles.pageHeading}>{rt.reviewsAndRatings}</Text>
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
@@ -382,10 +383,21 @@ const getStyles = (isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0B0F17' : '#F4F7F9',
+      backgroundColor: 'transparent',
+    },
+    pageHeading: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+      letterSpacing: -0.3,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.md,
+      marginBottom: Spacing.xs,
     },
     content: {
-      padding: Spacing.md,
+      paddingHorizontal: Spacing.md,
+      paddingTop: Spacing.sm,
+      paddingBottom: Spacing.md,
     },
     center: {
       flex: 1,

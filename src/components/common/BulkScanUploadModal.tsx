@@ -38,6 +38,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/t
 import { requestCameraPermission } from '../../utils/permissions';
 import { useTheme } from '../../context/ThemeContext';
 import { resolveImageUrl } from '../../utils/imageUrl';
+import { useHiddenCategories, filterVisibleCategories } from '../../utils/hiddenCategories';
 
 type Row = {
   id: string;
@@ -141,11 +142,12 @@ export default function BulkScanUploadModal({
   // Validation Error Modal
   const [validationErrors, setValidationErrors] = useState<string[] | null>(null);
 
+  const hiddenCats = useHiddenCategories();
   const categoryOptions = useMemo(() => {
     const predefined = getCategories();
     const dynamic = (categories || []).map((c: any) => c.name).filter(Boolean);
-    return Array.from(new Set([...predefined, ...dynamic]));
-  }, [categories]);
+    return filterVisibleCategories(Array.from(new Set([...predefined, ...dynamic])), hiddenCats);
+  }, [categories, hiddenCats]);
 
   const reset = () => {
     setAsset(null);

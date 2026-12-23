@@ -20,6 +20,13 @@ export function buildCustomerInsights(
   storeNameByOwnerId: Record<string, string> = {},
 ) {
   const byCustomer: Record<string, any> = {};
+  // Identity indexes so the same real customer is recognized across orders
+  // even when one order only carries a phone/email (e.g. a bulk/offline
+  // purchase) while another carries an account customerId (e.g. a regular
+  // app order) — without this, each would form its own card.
+  const keyByBuyerId: Record<string, string> = {};
+  const keyByPhone: Record<string, string> = {};
+  const keyByEmail: Record<string, string> = {};
 
   for (const o of orders || []) {
     const buyerId = cleanStr(o.customerId) || cleanStr(o.buyerId) || cleanStr(o.userId) || null;
@@ -36,8 +43,22 @@ export function buildCustomerInsights(
       cleanStr(o.email) ||
       null;
 
-    // Stable grouping key: buyerId > phone > email > order _id
-    const key = buyerId || phone || email || cleanStr(o.customerName) || o._id || 'guest';
+    // Stable grouping key: reuse an already-seen identity (by buyerId, then
+    // phone, then email) before falling back to a fresh key.
+    const key =
+      (buyerId && keyByBuyerId[buyerId]) ||
+      (phone && keyByPhone[phone]) ||
+      (email && keyByEmail[email]) ||
+      buyerId ||
+      phone ||
+      email ||
+      cleanStr(o.customerName) ||
+      o._id ||
+      'guest';
+
+    if (buyerId) keyByBuyerId[buyerId] = key;
+    if (phone) keyByPhone[phone] = key;
+    if (email) keyByEmail[email] = key;
 
     const storeName =
       cleanStr(buyerId ? storeNameByOwnerId?.[buyerId] : null) ||

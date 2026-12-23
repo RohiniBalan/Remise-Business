@@ -21,7 +21,6 @@ import {
   Heart,
   ShoppingCart,
   Zap,
-  Truck,
   ArrowLeft,
   Store,
   ShieldCheck,
@@ -29,7 +28,6 @@ import {
   Tag,
   Sparkles,
   Package,
-  Bell,
   X,
   CheckCircle,
   Check,
@@ -51,7 +49,6 @@ import { resolveImageUrl } from '../../utils/imageUrl';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { useTheme, ThemeColors } from '../../context/ThemeContext';
-import { useUnreadNotifications } from '../../hooks/useUnreadNotifications';
 import {
   CustomerColors,
   Spacing,
@@ -81,9 +78,8 @@ export default function ProductDetailScreen() {
   const { productId: routeProductId, hideBack, from } = route.params || {};
   const isPreview = Boolean(hideBack || from === 'preview');
   const { user, token } = useAuth();
-  const { addToCart, setBuyNowItem, cartCount } = useCart();
+  const { addToCart, setBuyNowItem } = useCart();
   const { isWishlisted: checkWishlisted, toggleWishlist } = useWishlist();
-  const { unreadCount } = useUnreadNotifications();
   const { isDark, colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useMemo(() => getStyles(isDark, colors), [isDark, colors]);
@@ -457,6 +453,16 @@ export default function ProductDetailScreen() {
     }
   }, [navigation, product?.category]);
 
+  // Back arrow in the header: pop the stack when possible, otherwise fall
+  // back to the category-aware navigation above.
+  const handleGoBack = React.useCallback(() => {
+    if ((navigation as any).canGoBack?.()) {
+      navigation.goBack();
+    } else {
+      handleBackToProducts();
+    }
+  }, [navigation, handleBackToProducts]);
+
   useEffect(() => {
     if (isPreview) return;
     const onBackPress = () => {
@@ -556,6 +562,29 @@ export default function ProductDetailScreen() {
     }
   };
 
+  // Quick add-to-cart for a Similar Products mini-card, without opening its page.
+  const handleQuickAddToCart = (p: Product) => {
+    if ((p.totalStock ?? 0) <= 0) return;
+    if (!token || !user) {
+      setShowAuthModal(true);
+      return;
+    }
+    const qPrice =
+      p.discountedPrice != null && p.discountedPrice > 0 && p.discountedPrice < p.price
+        ? p.discountedPrice
+        : p.price;
+    addToCart({
+      id: String(p._id || p.id),
+      title: p.title,
+      price: qPrice,
+      quantity: 1,
+      image: productImage(p) || '',
+      totalStock: p.totalStock,
+      storeId: p.storeId || (p as any).store?._id || (p as any).store?.id || (p as any).vendorId,
+      storeName: (p as any).storeName || (p as any).store?.name,
+    });
+  };
+
   const handleBuyNow = () => {
     if (isOutOfStock) return;
     if (!token || !user) {
@@ -612,59 +641,18 @@ export default function ProductDetailScreen() {
     <View style={styles.container}>
       {/* Top Header */}
       <View style={styles.header}>
-        {!isPreview && (
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={handleBackToProducts}
-            activeOpacity={0.7}
-            accessibilityLabel="Back to products"
-          >
-            <ArrowLeft size={20} color={colors.textPrimary} />
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          style={styles.headerBtn}
+          onPress={handleGoBack}
+          activeOpacity={0.7}
+          accessibilityLabel="Go back"
+        >
+          <ArrowLeft size={20} color={colors.textPrimary} />
+        </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {translateProductName(product.title, language, product)}
         </Text>
-        <View style={styles.headerRightActions}>
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={handleShare}
-            activeOpacity={0.7}
-            accessibilityLabel="Share Product"
-          >
-            <Share2 size={19} color={colors.textPrimary} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={() => navigation.navigate('Notifications')}
-            activeOpacity={0.7}
-            accessibilityLabel="Notifications"
-          >
-            <Bell size={19} color={colors.textPrimary} />
-            {unreadCount > 0 && (
-              <View style={styles.headerBadge}>
-                <Text style={styles.headerBadgeText}>
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={() => navigation.navigate('Cart')}
-            activeOpacity={0.7}
-            accessibilityLabel="Shopping Cart"
-          >
-            <ShoppingCart size={19} color={colors.textPrimary} />
-            {cartCount > 0 && (
-              <View style={styles.headerBadge}>
-                <Text style={styles.headerBadgeText}>
-                  {cartCount > 99 ? '99+' : cartCount}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
+        <View style={styles.headerBtn} />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -697,6 +685,16 @@ export default function ProductDetailScreen() {
               </Text>
             </View>
           </View>
+
+          {/* Share button, moved here from the top header */}
+          <TouchableOpacity
+            style={styles.imageShareBtn}
+            onPress={handleShare}
+            activeOpacity={0.7}
+            accessibilityLabel="Share Product"
+          >
+            <Share2 size={18} color={colors.textPrimary} />
+          </TouchableOpacity>
         </View>
 
         {/* Thumbnails */}
@@ -901,14 +899,6 @@ export default function ProductDetailScreen() {
                 {t('products.stockLabel')} <Text style={{ color: isDark ? '#FFFFFF' : CustomerColors.black, fontWeight: '700' }}>{product.totalStock} {translateProductName(product.stockUnit || product.unit || 'Units', language)}</Text>
               </Text>
             )}
-          </View>
-
-          {/* Delivery Note */}
-          <View style={styles.deliveryNote}>
-            <Truck size={14} color={CustomerColors.teal700} />
-            <Text style={styles.deliveryText}>
-              {t('products.estDeliveryOneDay') || 'Est. delivery in 1 Day'}
-            </Text>
           </View>
         </View>
 
@@ -1184,11 +1174,7 @@ export default function ProductDetailScreen() {
         {/* Similar Products */}
         {similarProducts.length > 0 && (
           <View style={styles.similarSection}>
-            <Text style={styles.similarTitle}>
-              {t('products.similarProductsIn', {
-                category: translateCategory(product.subcategory || product.category, language),
-              })}
-            </Text>
+            <Text style={styles.similarTitle}>Similar Products</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -1196,6 +1182,8 @@ export default function ProductDetailScreen() {
             >
               {similarProducts.map(p => {
                 const img = productImage(p);
+                const simId = String(p._id || p.id);
+                const simWishlisted = checkWishlisted(simId);
                 return (
                   <TouchableOpacity
                     key={p._id || p.id}
@@ -1212,6 +1200,18 @@ export default function ProductDetailScreen() {
                       ) : (
                         <Package size={24} color={colors.textSecondary} />
                       )}
+                      <TouchableOpacity
+                        style={[styles.similarIconBtn, styles.similarWishlistBtn]}
+                        onPress={() => toggleWishlist(p)}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        accessibilityLabel="Add to Wishlist"
+                      >
+                        <Heart
+                          size={13}
+                          color={simWishlisted ? '#DC2626' : colors.textSecondary}
+                          fill={simWishlisted ? '#DC2626' : 'none'}
+                        />
+                      </TouchableOpacity>
                     </View>
                     <Text style={styles.similarBrand} numberOfLines={1}>
                       {p.brand ? translateCategory(p.brand, language) : translateCategory(p.category, language)}
@@ -1222,6 +1222,15 @@ export default function ProductDetailScreen() {
                     <Text style={styles.similarPrice}>
                       ₹{p.price?.toLocaleString('en-IN')}
                     </Text>
+
+                    <TouchableOpacity
+                      style={[styles.similarIconBtn, styles.similarCartBtn]}
+                      onPress={() => handleQuickAddToCart(p)}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      accessibilityLabel="Add to Cart"
+                    >
+                      <ShoppingCart size={13} color={CustomerColors.teal700} />
+                    </TouchableOpacity>
                   </TouchableOpacity>
                 );
               })}
@@ -1478,7 +1487,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0A0F1D' : '#F8FAFC',
+      backgroundColor: 'transparent',
     },
     header: {
       flexDirection: 'row',
@@ -1487,9 +1496,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       paddingHorizontal: Spacing.md,
       paddingTop: Spacing.xl,
       paddingBottom: Spacing.sm,
-      backgroundColor: isDark ? '#111827' : '#FFFFFF',
-      borderBottomWidth: 1,
-      borderBottomColor: isDark ? '#1F2937' : '#E2E8F0',
+      backgroundColor: 'transparent',
     },
     headerBtn: {
       width: 38,
@@ -1524,10 +1531,10 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     headerTitle: {
       fontSize: FontSizes.sm,
-      fontWeight: '700',
-      color: colors.textPrimary,
+      fontWeight: '800',
+      color: CustomerColors.teal700,
       flex: 1,
-      textAlign: 'center',
+      textAlign: 'left',
       marginHorizontal: Spacing.sm,
     },
     scrollContent: { paddingBottom: 100 },
@@ -1572,6 +1579,18 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       borderBottomColor: isDark ? '#1F2937' : '#E2E8F0',
     },
     mainImage: { width: '85%', height: '85%', resizeMode: 'contain' },
+    imageShareBtn: {
+      position: 'absolute',
+      top: Spacing.md,
+      right: Spacing.md,
+      width: 38,
+      height: 38,
+      borderRadius: BorderRadius.md,
+      backgroundColor: isDark ? 'rgba(31,41,55,0.85)' : 'rgba(255,255,255,0.9)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...Shadows.card,
+    },
     stockBadgeContainer: { position: 'absolute', top: Spacing.md, left: Spacing.md },
     stockBadge: { paddingHorizontal: Spacing.sm, paddingVertical: 4, borderRadius: BorderRadius.pill },
     stockBadgeIn: { backgroundColor: '#15803D' },
@@ -1863,6 +1882,7 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
     },
     similarCard: {
       width: 140,
+      position: 'relative',
       backgroundColor: isDark ? '#111827' : '#FFFFFF',
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : '#E2E8F0',
@@ -1879,6 +1899,25 @@ const getStyles = (isDark: boolean, colors: ThemeColors) =>
       justifyContent: 'center',
       overflow: 'hidden',
       marginBottom: Spacing.xs,
+    },
+    similarIconBtn: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(255,255,255,0.9)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...Shadows.card,
+    },
+    similarWishlistBtn: {
+      position: 'absolute',
+      top: 4,
+      right: 4,
+    },
+    similarCartBtn: {
+      position: 'absolute',
+      bottom: Spacing.sm,
+      right: Spacing.sm,
     },
     similarImg: { width: '100%', height: '100%', resizeMode: 'cover' },
     similarBrand: {

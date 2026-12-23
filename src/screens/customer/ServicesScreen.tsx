@@ -152,7 +152,7 @@ export default function ServicesScreen() {
       <View style={styles.section}>
         <View style={styles.sectionHeadingRow}>
           <View style={styles.sectionHeadingBar} />
-          <Text style={styles.sectionHeadingText}>{supportData.howCanWeHelpHeading}</Text>
+          <Text style={[styles.sectionHeadingText, { color: textPri }]}>{supportData.howCanWeHelpHeading}</Text>
         </View>
         <View style={styles.grid}>
           {supportData.categories.map((cat, i) => {
@@ -174,7 +174,7 @@ export default function ServicesScreen() {
       <View style={styles.section}>
         <View style={styles.sectionHeadingRow}>
           <View style={styles.sectionHeadingBar} />
-          <Text style={styles.sectionHeadingText}>{supportData.faqHeading}</Text>
+          <Text style={[styles.sectionHeadingText, { color: textPri }]}>{supportData.faqHeading}</Text>
         </View>
         <View style={[styles.faqCard, { backgroundColor: cardBg, borderColor }]}>
           {supportData.faqs.map((item, i) => {

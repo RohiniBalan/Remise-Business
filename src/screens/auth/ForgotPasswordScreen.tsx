@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -9,8 +9,23 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Animated,
+  StatusBar,
+  Keyboard,
+  useWindowDimensions,
 } from 'react-native';
 import { useRoute } from '@react-navigation/native';
+import { ArrowLeft, ArrowRight, Mail } from 'lucide-react-native';
+import {
+  AuthBackground,
+  AuthButton,
+  AuthInput,
+  AuthPalette,
+  ResetMailIllustration,
+  SparkHeading,
+  authStyles,
+  useEntrance,
+} from '../../components/auth/AuthDecor';
 import {
   CustomerColors,
   Spacing,
@@ -33,6 +48,22 @@ export default function ForgotPasswordScreen({ navigation }: any) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Business design only: entrance animations + fit-on-one-screen behaviour
+  // (scrolls only while the keyboard is open).
+  const illusAnim = useEntrance(0, 30);
+  const headerAnim = useEntrance(200);
+  const cardAnim = useEntrance(350, 40);
+  const { height: screenHeight } = useWindowDimensions();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   const handleSubmit = async () => {
     if (!email.trim()) {
@@ -73,6 +104,89 @@ export default function ForgotPasswordScreen({ navigation }: any) {
       navigation.goBack();
     }
   };
+
+  // Business (light) design: same handlers as below, new look.
+  // The delivery-partner variant further down is left exactly as it was.
+  if (!isDelivery) {
+    return (
+      <View style={authStyles.root}>
+        <StatusBar barStyle="dark-content" backgroundColor={AuthPalette.bg} />
+        <AuthBackground />
+        <KeyboardAvoidingView
+          style={styles.flex1}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={authStyles.fitScroll}
+            keyboardShouldPersistTaps="handled"
+            scrollEnabled={keyboardOpen}
+            bounces={false}
+            overScrollMode="never"
+            showsVerticalScrollIndicator={false}
+          >
+            <Animated.View style={illusAnim}>
+              <ResetMailIllustration sent={!!success} width={screenHeight < 700 ? 150 : 180} />
+            </Animated.View>
+
+            <Animated.View style={headerAnim}>
+              <SparkHeading
+                compact
+                title={success ? 'Check your inbox' : 'Forgot Password?'}
+                subtitle={
+                  success
+                    ? 'Follow the link in the email to set a new password.'
+                    : 'No worries! Enter your business email and we’ll send you a reset link.'
+                }
+              />
+            </Animated.View>
+
+            <Animated.View style={[authStyles.card, authStyles.cardCompact, styles.businessCard, cardAnim]}>
+              {error ? <Text style={authStyles.errorBox}>{error}</Text> : null}
+              {success ? <Text style={authStyles.successBox}>{success}</Text> : null}
+
+              <AuthInput
+                compact
+                icon={Mail}
+                placeholder="you@example.com"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                keyboardType="email-address"
+              />
+
+              <AuthButton
+                compact
+                label="Send Reset Link"
+                onPress={handleSubmit}
+                loading={submitting}
+                disabled={submitting}
+              />
+
+              {success ? (
+                <TouchableOpacity
+                  onPress={() =>
+                    navigation.navigate('ResetPassword', {
+                      role,
+                      returnTo,
+                    })
+                  }
+                  style={authStyles.linkCenter}
+                >
+                  <Text style={authStyles.switchLink}>Already have a reset token? Enter token</Text>
+                  <ArrowRight size={16} color={AuthPalette.primary} />
+                </TouchableOpacity>
+              ) : null}
+
+              <TouchableOpacity onPress={handleBack} style={authStyles.linkCenter}>
+                <ArrowLeft size={16} color="#0F766E" />
+                <Text style={authStyles.linkText}>Back to sign in</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -180,6 +294,8 @@ export default function ForgotPasswordScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+  flex1: { flex: 1 },
+  businessCard: { marginTop: 18 },
   flex: { flex: 1, backgroundColor: CustomerColors.bg },
   flexDark: { backgroundColor: '#070707' },
   container: { flexGrow: 1, justifyContent: 'center', padding: Spacing.xl },

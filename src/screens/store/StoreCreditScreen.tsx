@@ -624,6 +624,7 @@ export default function StoreCreditScreen() {
 
   return (
     <View style={styles.container}>
+      <Text style={styles.pageHeading}>{cr.creditManagement}</Text>
       {/* Search and Action Bar */}
       <View style={styles.headerBar}>
         <View style={styles.searchBox}>
@@ -1476,7 +1477,16 @@ const getStyles = (isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0F172A' : '#F8FAFC',
+      backgroundColor: 'transparent',
+    },
+    pageHeading: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+      letterSpacing: -0.3,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.md,
+      marginBottom: Spacing.sm,
     },
     headerBar: {
       flexDirection: 'row',

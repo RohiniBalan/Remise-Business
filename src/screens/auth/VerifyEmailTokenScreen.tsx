@@ -9,7 +9,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/t
 export default function VerifyEmailTokenScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { updateUser } = useAuth();
+  const { user, updateUser } = useAuth();
 
   const [token, setToken] = useState(route.params?.token ?? '');
   const [status, setStatus] = useState<'idle' | 'verifying' | 'success' | 'error'>('idle');
@@ -23,7 +23,8 @@ export default function VerifyEmailTokenScreen() {
     }
     setStatus('verifying');
     try {
-      await authApi.verifyEmail(token.trim());
+      // Codes are verified per account: send the signed-in email with the code.
+      await authApi.verifyEmail(token.trim(), user?.email);
       await updateUser({ isEmailVerified: true });
       setStatus('success');
       setMessage('Your email has been verified!');

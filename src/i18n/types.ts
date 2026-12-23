@@ -860,6 +860,11 @@ export interface TranslationSchema {
     stockQuantityLabel: string;
     stockQuantityPlaceholder: string;
     stockUnitLabel: string;
+    categoryVisibilityHint: string;
+    keepOneCategoryChecked: string;
+    categoryVisibilitySaveFailed: string;
+    customStockUnitLabel: string;
+    customStockUnitPlaceholder: string;
     availabilityLabel: string;
     inStock: string;
     outOfStock: string;

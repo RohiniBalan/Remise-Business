@@ -695,7 +695,7 @@ export default function CompareStoresScreen() {
   const handleCitySelect = async (cityName: string) => {
     setField('city', cityName);
     if (!cityName) return;
-    const pin = await lookupPincode(cityName);
+    const pin = await lookupPincode(cityName, form.state);
     if (pin) setField('pinCode', pin);
   };
   // ─────────────────────────────────────────────────────────────────────────
@@ -1294,8 +1294,9 @@ export default function CompareStoresScreen() {
                 placeholder={txt.pinCode}
                 placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
                 keyboardType="number-pad"
+                maxLength={6}
                 value={form.pinCode}
-                onChangeText={v => setField('pinCode', v)}
+                onChangeText={v => setField('pinCode', v.replace(/\D/g, '').slice(0, 6))}
               />
 
               <View style={styles.buttonRow}>

@@ -176,12 +176,10 @@ export default function SellerManageBrandsScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   header: {
     padding: Spacing.md,
-    backgroundColor: isDark ? '#111827' : '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: isDark ? '#1F2937' : '#F5F5F5',
+    backgroundColor: 'transparent',
   },
   backBtn: {
     flexDirection: 'row',

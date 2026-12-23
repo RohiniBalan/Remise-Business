@@ -157,8 +157,8 @@ export default function StoreManageBrandsScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-  header: { backgroundColor: isDark ? '#111827' : CustomerColors.white, padding: Spacing.md, borderBottomWidth: 1, borderBottomColor: isDark ? '#1F2937' : CustomerColors.steelBorder },
+  container: { flex: 1, backgroundColor: 'transparent' },
+  header: { backgroundColor: 'transparent', padding: Spacing.md },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -129,13 +129,15 @@ export default function NotificationsScreen() {
   };
 
   const hasUnread = items.length > 0;
+  const showPageHeading =
+    user?.role === 'store_owner' || user?.role === 'whole_saler' || user?.role === 'wholesaler' || user?.role === 'home_business';
 
   if (loading) {
     return (
       <View
         style={[
           styles.center,
-          { backgroundColor: isDark ? '#0b0f19' : CustomerColors.bg },
+          { backgroundColor: 'transparent' },
         ]}
       >
         <ActivityIndicator size="large" color={CustomerColors.primary} />
@@ -147,9 +149,14 @@ export default function NotificationsScreen() {
     <View
       style={[
         styles.container,
-        { backgroundColor: isDark ? '#0b0f19' : CustomerColors.bg },
+        { backgroundColor: 'transparent' },
       ]}
     >
+      {showPageHeading && (
+        <Text style={[styles.pageHeading, { color: isDark ? '#F8FAFC' : CustomerColors.black }]}>
+          Notification
+        </Text>
+      )}
       {hasUnread && (
         <View style={styles.headerBar}>
           <TouchableOpacity
@@ -298,6 +305,13 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  pageHeading: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.md,
+  },
   headerBar: {
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,

@@ -42,6 +42,7 @@ interface Offer {
   offerPrice: number;
   discountPercent: number;
   validUntil: string;
+  targetCustomerId?: string | null;
 }
 
 function hoursLeftLabel(validUntil: string) {
@@ -311,7 +312,7 @@ export default function MyOffersScreen() {
 
   if (isBlockedRole) {
     return (
-      <View style={[styles.container, styles.centerBox, { backgroundColor: bg, padding: Spacing.xl }]}>
+      <View style={[styles.container, styles.centerBox, { backgroundColor: 'transparent', padding: Spacing.xl }]}>
         <Text style={{ fontSize: 48, marginBottom: Spacing.md }}>🚫</Text>
         <Text style={[styles.emptyTitle, { color: textPri }]}>Access Restricted</Text>
         <Text style={[styles.emptySubtitle, { color: textSec, textAlign: 'center', marginTop: Spacing.xs, maxWidth: 300 }]}>
@@ -328,7 +329,7 @@ export default function MyOffersScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: bg }]}>
+    <View style={[styles.container, { backgroundColor: 'transparent' }]}>
       <View style={styles.header}>
         <Text style={[styles.headerTitle, { color: textPri }]}>🏷️ {t('offers.myOffers')}</Text>
         <Text style={[styles.headerSubtitle, { color: textSec }]}>
@@ -380,7 +381,9 @@ export default function MyOffersScreen() {
           }
         >
           <View style={styles.grid}>
-            {offers.map(offer => (
+            {offers.map(offer => {
+              const isPrivate = Boolean(offer.targetCustomerId);
+              return (
               <View key={offer._id} style={[styles.card, { backgroundColor: cardBg, borderColor }]}>
                 <View style={styles.imageWrap}>
                   <Image
@@ -390,67 +393,70 @@ export default function MyOffersScreen() {
                     style={styles.image}
                     resizeMode="cover"
                   />
-                  {offer.discountPercent > 0 && (
-                    <View style={styles.discountBadge}>
-                      <Text style={styles.discountBadgeText}>
-                        {t('common.offPercent', { percent: offer.discountPercent })?.replace('{{percent}}', String(offer.discountPercent)) || `${offer.discountPercent}% OFF`}
-                      </Text>
-                    </View>
-                  )}
-                  <View style={styles.justForYouBadge}>
-                    <Tag size={9} color="#fff" />
-                    <Text style={styles.justForYouText}>{t('offers.justForYou')}</Text>
+                  <View style={[styles.justForYouBadge, !isPrivate && styles.commonOfferBadge]}>
+                    <Tag size={10} color="#fff" />
+                    <Text style={styles.justForYouText}>
+                      {isPrivate
+                        ? (t('offers.privateOfferBadge') || 'Private Offer')
+                        : (t('offers.commonOfferBadge') || 'Common Offer')}
+                    </Text>
+                  </View>
+                  <View style={[styles.timeChip, { backgroundColor: isDark ? 'rgba(17,24,39,0.92)' : 'rgba(255,255,255,0.95)', borderColor: isDark ? '#374151' : '#E5E7EB' }]}>
+                    <Clock size={11} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
+                    <Text style={[styles.timeChipText, { color: textPri }]}>
+                      {hoursLeftLabel(offer.validUntil)}
+                    </Text>
                   </View>
                 </View>
 
                 <View style={styles.cardBody}>
-                  <Text style={[styles.storeName, { color: textSec }]} numberOfLines={1}>{offer.storeName}</Text>
-                  <Text style={[styles.offerTitle, { color: textPri }]} numberOfLines={1}>
-                    {translateProductName(offer.title, language)}
-                  </Text>
-                  {!!offer.description && (
-                    <Text style={[styles.offerDesc, { color: textSec }]} numberOfLines={2}>
-                      {offer.description}
-                    </Text>
-                  )}
+                  <View style={styles.infoRow}>
+                    <View style={styles.infoLeft}>
+                      <Text style={[styles.offerTitle, { color: textPri }]} numberOfLines={1}>
+                        {translateProductName(offer.title, language)}
+                      </Text>
+                      <Text style={[styles.storeName, { color: textSec }]} numberOfLines={1}>
+                        {offer.storeName}
+                      </Text>
+                      {!!offer.description && (
+                        <Text style={[styles.offerDesc, { color: textSec }]} numberOfLines={2}>
+                          {offer.description}
+                        </Text>
+                      )}
+                    </View>
 
-                  <View style={styles.priceTimeRow}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'baseline',
-                        gap: 6,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <Text style={styles.offerPrice}>₹{offer.offerPrice}</Text>
-                      {offer.originalPrice !== offer.offerPrice && (
-                        <Text style={[styles.offerPriceStrike, { color: textSec }]}>
-                          ₹{offer.originalPrice}
+                    <View style={styles.infoRight}>
+                      <View style={styles.priceGroup}>
+                        {offer.originalPrice !== offer.offerPrice && (
+                          <Text style={[styles.offerPriceStrike, { color: textSec }]}>
+                            ₹{offer.originalPrice}
+                          </Text>
+                        )}
+                        <Text style={[styles.offerPrice, { color: textPri }]}>₹{offer.offerPrice}</Text>
+                      </View>
+                      {offer.discountPercent > 0 && (
+                        <Text style={[styles.discountText, { color: isDark ? '#4ADE80' : '#16A34A' }]}>
+                          {t('common.offPercent', { percent: offer.discountPercent })?.replace('{{percent}}', String(offer.discountPercent)) || `${offer.discountPercent}% off`}
                         </Text>
                       )}
                     </View>
                   </View>
-                  <View style={[styles.timeChip, { backgroundColor: isDark ? '#1f2937' : CustomerColors.bg, borderColor }]}>
-                    <Clock size={10} color={textSec} />
-                    <Text style={[styles.timeChipText, { color: textSec }]}>
-                      {hoursLeftLabel(offer.validUntil)}
-                    </Text>
-                  </View>
 
                   <TouchableOpacity
                     style={styles.orderNowBtn}
+                    activeOpacity={0.85}
                     onPress={() => {
                       setSelectedOffer(offer);
                       setOrderSuccess(false);
                     }}
                   >
-                    <ShoppingBag size={13} color="#fff" />
+                    <ShoppingBag size={15} color="#fff" />
                     <Text style={styles.orderNowText}>{t('offers.orderNowBtn')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
-            ))}
+              );
+            })}
           </View>
         </ScrollView>
       )}
@@ -487,7 +493,7 @@ export default function MyOffersScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   header: { padding: Spacing.lg, paddingTop: Spacing.xl },
   headerTitle: {
     fontSize: FontSizes.xl,
@@ -517,122 +523,125 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // 2-cards-per-row grid — cards are ~48% wide with `space-between` on the
-  // row so a small gap sits between the pair without needing a `gap` prop
-  // (kept for RN versions where flexbox `gap` on a wrapping row is
-  // inconsistent). `card` no longer needs its own marginBottom collapsed
-  // against the grid, so it gets one here instead.
   grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    gap: Spacing.md,
   },
   card: {
-    width: '48%',
+    width: '100%',
     backgroundColor: CustomerColors.white,
-    borderRadius: BorderRadius.lg,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: CustomerColors.border,
-    overflow: 'hidden',
-    marginBottom: Spacing.md,
+    padding: 12,
     ...Shadows.card,
   },
   imageWrap: {
     width: '100%',
-    aspectRatio: 4 / 3,
+    aspectRatio: 16 / 10,
     backgroundColor: CustomerColors.bg,
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   image: { width: '100%', height: '100%' },
-  discountBadge: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    backgroundColor: CustomerColors.primary,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.sm,
-  },
-  discountBadgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '800',
-  },
   justForYouBadge: {
     position: 'absolute',
-    bottom: 6,
-    left: 6,
+    bottom: 10,
+    left: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.pill,
-  },
-  justForYouText: { color: '#fff', fontSize: 9 },
-  cardBody: { padding: Spacing.sm },
-  storeName: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: CustomerColors.teal600,
-    marginBottom: 2,
-  },
-  offerTitle: {
-    fontSize: FontSizes.sm,
-    fontWeight: '700',
-    color: CustomerColors.black,
-  },
-  offerDesc: {
-    fontSize: 10,
-    color: CustomerColors.textSecondary,
-    marginTop: 2,
-    marginBottom: Spacing.xs,
-  },
-  priceTimeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 4,
-    marginBottom: Spacing.xs,
-  },
-  offerPrice: {
-    fontSize: FontSizes.base,
-    fontWeight: '800',
-    color: CustomerColors.teal700,
-  },
-  offerPriceStrike: {
-    fontSize: 10,
-    color: CustomerColors.textSecondary,
-    textDecorationLine: 'line-through',
-  },
-  timeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
     gap: 4,
-    backgroundColor: CustomerColors.bg,
-    borderWidth: 1,
-    borderColor: CustomerColors.border,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
+    backgroundColor: 'rgba(15,23,42,0.68)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: BorderRadius.pill,
-    marginBottom: Spacing.sm,
+  },
+  justForYouText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  commonOfferBadge: { backgroundColor: 'rgba(37,99,235,0.78)' },
+  timeChip: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.pill,
   },
   timeChipText: {
-    fontSize: 9,
-    color: CustomerColors.textSecondary,
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  cardBody: {
+    paddingTop: 12,
+    paddingHorizontal: 2,
+    paddingBottom: 2,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  infoLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  infoRight: {
+    alignItems: 'flex-end',
+    flexShrink: 0,
+  },
+  offerTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: CustomerColors.black,
+    letterSpacing: -0.2,
+  },
+  storeName: {
+    fontSize: 13,
     fontWeight: '600',
+    color: CustomerColors.textSecondary,
+    marginTop: 2,
+  },
+  offerDesc: {
+    fontSize: 12,
+    color: CustomerColors.textSecondary,
+    marginTop: 3,
+    lineHeight: 16,
+  },
+  priceGroup: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  offerPrice: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: CustomerColors.black,
+  },
+  offerPriceStrike: {
+    fontSize: 12,
+    color: CustomerColors.textSecondary,
+    textDecorationLine: 'line-through',
+    fontWeight: '500',
+  },
+  discountText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    marginTop: 2,
   },
   orderNowBtn: {
     flexDirection: 'row',
-    gap: 5,
+    gap: 7,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: CustomerColors.teal600,
-    paddingVertical: Spacing.xs,
-    borderRadius: BorderRadius.md,
+    paddingVertical: 13,
+    borderRadius: BorderRadius.pill,
+    marginTop: 14,
   },
-  orderNowText: { color: '#fff', fontWeight: '700', fontSize: 11 },
+  orderNowText: { color: '#fff', fontWeight: '800', fontSize: 14 },
 
   modalOverlay: {
     flex: 1,

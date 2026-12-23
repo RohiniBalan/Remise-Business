@@ -42,6 +42,71 @@ export interface StoreResult {
   totalAmount: number;
 }
 
+// ── Shadowfax Forward Logistics (contracts verified against
+// services/order-service/controllers/orderController.js) ───────────────────
+export interface ForwardServiceabilityPayload {
+  pickupPincode?: string;
+  deliveryPincode?: string;
+  orderType?: 'forward' | 'express';
+  serviceTier?: 'surface' | 'express';
+}
+
+// Response `data` of POST /api/orders/:orderId/forward/serviceability
+export interface ForwardServiceabilityResult {
+  serviceable: boolean;
+  serviceTier?: string | null;
+  deliveryDays?: number | null;
+  reason?: string | null;
+}
+
+// Request body of POST /api/orders/:orderId/forward/create-shipment
+// (backend reads actualWeight | weight, volumetricWeight, productType)
+export interface ForwardShipmentPayload {
+  actualWeight?: number;
+  volumetricWeight?: number;
+  productType?: string;
+}
+
+// Response `data` of create-shipment (= order.shadowfaxForwardDetails)
+export interface ForwardShipmentDetails {
+  awbNumber?: string | null;
+  clientOrderId?: string | null;
+  status?: string | null;
+  serviceTier?: string | null;
+  routingCode?: string | null;
+  labelUrl?: string | null;
+  trackingUrl?: string | null;
+  paymentMode?: string | null;
+  actualWeight?: number | null;
+  deliveryDays?: number | null;
+  currentLocation?: string | null;
+}
+
+// Response `data` of GET /api/orders/:orderId/forward/track
+export interface ForwardTrackingResult {
+  orderId: string;
+  awbNumber?: string | null;
+  status?: string | null;
+  deliveryStatus?: string | null;
+  orderStatus?: string | null;
+  trackingUrl?: string | null;
+  tracking?: {
+    awbNumber?: string;
+    clientOrderId?: string | null;
+    status?: string;
+    statusId?: string | null;
+    currentLocation?: string | null;
+    trackingUrl?: string | null;
+    trackingHistory?: Array<{
+      status: string;
+      statusId?: string | null;
+      timestamp?: string | null;
+      location?: string | null;
+      remarks?: string | null;
+    }>;
+  };
+}
+
 export const smartOrderApi = {
   getNearbyStores: (lat: number, lng: number, radius = 10, storeType?: string) =>
     gatewayClient.get('/api/stores/nearby', { params: { lat, lng, radius, storeType } }),
@@ -147,6 +212,23 @@ export const smartOrderApi = {
   // Store Owner: Retry Shadowfax delivery
   retryShadowfaxDelivery: (orderId: string) =>
     gatewayClient.post(`/api/orders/${orderId}/shadowfax/retry`, {}),
+
+  // ── Shadowfax Forward Logistics (Express Courier) ──
+  // Order-scoped serviceability (backend resolves pickup pincode from the store)
+  checkForwardServiceability: (orderId: string, payload: ForwardServiceabilityPayload = {}) =>
+    gatewayClient.post(`/api/orders/${orderId}/forward/serviceability`, payload),
+
+  // Pincode-only serviceability (no order required)
+  checkGeneralForwardServiceability: (payload: { pickupPincode: string; deliveryPincode: string; serviceTier?: string; orderType?: string }) =>
+    gatewayClient.post('/api/orders/forward/serviceability', payload),
+
+  // Store Owner: explicit dispatch — creates the courier shipment / AWB
+  createForwardShipment: (orderId: string, payload: ForwardShipmentPayload = {}) =>
+    gatewayClient.post(`/api/orders/${orderId}/forward/create-shipment`, payload),
+
+  // Store Owner / Customer: live courier tracking (read-only)
+  getForwardTracking: (orderId: string) =>
+    gatewayClient.get(`/api/orders/${orderId}/forward/track`),
 
   // Store Owner: Set delivery mode (own_delivery, portal_delivery, self_arrange)
   setDeliveryMode: (orderId: string, payload: { mode: 'own_delivery' | 'portal_delivery' | 'self_arrange'; notes?: string }) =>

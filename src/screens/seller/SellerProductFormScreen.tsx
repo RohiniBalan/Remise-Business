@@ -53,6 +53,7 @@ import {
 } from '../../utils/categoryAttributes';
 import { STOCK_UNIT_OPTIONS } from '../../utils/productForm';
 import { guessCategory, buildGeneratedImageUrl } from '../../api/geminiScanApi';
+import { useHiddenCategories, filterVisibleCategories } from '../../utils/hiddenCategories';
 
 type BulkTier = { minQty: string; price: string };
 
@@ -180,6 +181,7 @@ export default function SellerProductFormScreen() {
   const [aiSuccessMsg, setAiSuccessMsg] = useState(scanned ? '✨ Product details auto-filled from scan!' : '');
 
   const handleRefresh = () => {
+    setStockUnitOtherPicked(false);
     setForm({
       title: product?.title || scanned?.title || initialTitle || '',
       description: product?.description || scanned?.description || '',
@@ -264,6 +266,10 @@ export default function SellerProductFormScreen() {
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [subcategoryModalVisible, setSubcategoryModalVisible] = useState(false);
   const [stockUnitModalVisible, setStockUnitModalVisible] = useState(false);
+  // "Other" stock unit → seller types a custom unit
+  const [stockUnitOtherPicked, setStockUnitOtherPicked] = useState(false);
+  const isCustomStockUnit =
+    stockUnitOtherPicked || (!!form.stockUnit && !(STOCK_UNIT_OPTIONS as readonly string[]).includes(form.stockUnit));
 
   const [isCustomSubcategory, setIsCustomSubcategory] = useState<boolean>(() => {
     if (!product?.subcategory) return false;
@@ -283,11 +289,17 @@ export default function SellerProductFormScreen() {
     setBulkTiers(t => t.map((row, idx) => (idx === i ? { ...row, [k]: v } : row)));
 
   // Category & Subcategory options
+  const hiddenCats = useHiddenCategories();
   const categoryOptions = useMemo(() => {
     const predefined = getCategories();
     const dynamic = (categories || []).map((c: any) => c.name).filter(Boolean);
-    return Array.from(new Set([...predefined, ...dynamic]));
-  }, [categories]);
+    return filterVisibleCategories(
+      Array.from(new Set([...predefined, ...dynamic])),
+      hiddenCats,
+      undefined,
+      [product?.category, form.category],
+    );
+  }, [categories, hiddenCats, product?.category, form.category]);
 
   const subcategoryOptions = useMemo(() => {
     return getSubcategories(form.category);
@@ -842,13 +854,6 @@ export default function SellerProductFormScreen() {
               <Camera size={13} color="#fff" />
               <Text style={styles.photoActionButtonText}>{t('store.cameraBtn') || 'Camera'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.photoActionButton, styles.galleryActionButton]}
-              onPress={() => pickImage(false)}
-            >
-              <ImageIcon size={13} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
-              <Text style={[styles.photoActionButtonText, styles.galleryActionButtonText]}>{t('store.galleryBtn') || 'Gallery'}</Text>
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -1092,12 +1097,25 @@ export default function SellerProductFormScreen() {
               onPress={() => setStockUnitModalVisible(true)}
             >
               <Text style={styles.selectText} numberOfLines={1}>
-                {form.stockUnit || 'Count'}
+                {isCustomStockUnit ? (t('store.otherOption') || 'Other') : (form.stockUnit || 'Count')}
               </Text>
               <ChevronDown size={18} color={CustomerColors.textSecondary} />
             </TouchableOpacity>
           </View>
         </View>
+
+        {isCustomStockUnit && (
+          <>
+            <Text style={styles.fieldLabel}>{t('store.customStockUnitLabel') || 'Enter Stock Unit'} *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder={t('store.customStockUnitPlaceholder') || 'e.g. Tray, Sack, Roll'}
+              placeholderTextColor={"#9CA3AF"}
+              value={form.stockUnit}
+              onChangeText={v => set('stockUnit', v)}
+            />
+          </>
+        )}
 
         <Text style={styles.fieldLabel}>{t('store.tagsLabel') || 'Tags (comma-separated)'}</Text>
         <TextInput
@@ -1188,23 +1206,34 @@ export default function SellerProductFormScreen() {
         </View>
       )}
 
-      {/* Save Button */}
-      <TouchableOpacity
-        style={[styles.saveBtn, saving && styles.buttonDisabled]}
-        onPress={handleSubmit}
-        disabled={saving}
-      >
-        {saving ? (
-          <ActivityIndicator size="small" color="#fff" />
-        ) : (
-          <>
-            <Save size={18} color="#fff" style={{ marginRight: Spacing.sm }} />
-            <Text style={styles.saveBtnText}>
-              {isEdit ? (t('store.saveChanges') || 'Save Changes') : (t('store.publishProductBtn') || 'Publish Product')}
-            </Text>
-          </>
-        )}
-      </TouchableOpacity>
+      {/* Cancel / Save Buttons */}
+      <View style={styles.formActionsRow}>
+        <TouchableOpacity
+          style={[styles.cancelBtn, saving && styles.buttonDisabled]}
+          onPress={() => navigation.goBack()}
+          disabled={saving}
+        >
+          <X size={18} color={isDark ? '#E5E7EB' : '#374151'} style={{ marginRight: Spacing.sm }} />
+          <Text style={styles.cancelBtnText}>{t('common.cancel') || 'Cancel'}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.saveBtn, styles.saveBtnFlex, saving && styles.buttonDisabled]}
+          onPress={handleSubmit}
+          disabled={saving}
+        >
+          {saving ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <>
+              <Save size={18} color="#fff" style={{ marginRight: Spacing.sm }} />
+              <Text style={styles.saveBtnText}>
+                {isEdit ? (t('store.saveChanges') || 'Save Changes') : (t('store.publishProductBtn') || 'Publish Product')}
+              </Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
 
       {/* Category Modal */}
       <Modal
@@ -1319,25 +1348,31 @@ export default function SellerProductFormScreen() {
               </TouchableOpacity>
             </View>
             <FlatList
-              data={STOCK_UNIT_OPTIONS}
+              data={[...STOCK_UNIT_OPTIONS, '__other__']}
               keyExtractor={item => item}
               renderItem={({ item }) => (
                 <TouchableOpacity
                   style={styles.modalItem}
                   onPress={() => {
-                    set('stockUnit', item);
+                    if (item === '__other__') {
+                      setStockUnitOtherPicked(true);
+                      set('stockUnit', '');
+                    } else {
+                      setStockUnitOtherPicked(false);
+                      set('stockUnit', item);
+                    }
                     setStockUnitModalVisible(false);
                   }}
                 >
                   <Text
                     style={[
                       styles.modalItemText,
-                      (form.stockUnit || 'Count') === item && styles.modalItemTextActive,
+                      (item === '__other__' ? isCustomStockUnit : !isCustomStockUnit && (form.stockUnit || 'Count') === item) && styles.modalItemTextActive,
                     ]}
                   >
-                    {item}
+                    {item === '__other__' ? (t('store.otherOption') || 'Other') : item}
                   </Text>
-                  {(form.stockUnit || 'Count') === item && (
+                  {(item === '__other__' ? isCustomStockUnit : !isCustomStockUnit && (form.stockUnit || 'Count') === item) && (
                     <Check size={16} color={CustomerColors.teal700} />
                   )}
                 </TouchableOpacity>
@@ -1384,7 +1419,7 @@ export default function SellerProductFormScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : '#F8FAFC' },
+  screen: { flex: 1, backgroundColor: 'transparent' },
   content: { padding: Spacing.lg, paddingBottom: 40 },
   aiCard: {
     backgroundColor: isDark ? 'rgba(15, 118, 110, 0.15)' : '#F0FDFA',
@@ -1635,6 +1670,28 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     paddingVertical: 4,
   },
   addTierText: { fontSize: FontSizes.xs, fontWeight: '700', color: CustomerColors.teal700 },
+  formActionsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  cancelBtn: {
+    flex: 1,
+    backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    borderColor: isDark ? '#374151' : '#E5E7EB',
+  },
+  cancelBtnText: {
+    color: isDark ? '#E5E7EB' : '#374151',
+    fontSize: FontSizes.sm,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
   saveBtn: {
     backgroundColor: '#DC2626',
     flexDirection: 'row',
@@ -1645,6 +1702,7 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
     marginTop: Spacing.sm,
     ...Shadows.card,
   },
+  saveBtnFlex: { flex: 1.4, marginTop: 0 },
   saveBtnText: { color: '#fff', fontSize: FontSizes.sm, fontWeight: '800', textTransform: 'uppercase' },
   buttonDisabled: { opacity: 0.6 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },

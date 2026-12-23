@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { lookupPincodeForCity } from '../../utils/pincodeLookup';
 import {
   View,
   Text,
@@ -106,16 +107,8 @@ export default function StoreSupplierCartScreen() {
 
     setIsFetchingPin(true);
     try {
-      const res = await fetch(
-        `https://api.postalpincode.in/postoffice/${encodeURIComponent(
-          cityName,
-        )}`,
-      );
-      const data = await res.json();
-      if (data[0]?.Status === 'Success' && data[0].PostOffice?.length > 0) {
-        const pin = data[0].PostOffice[0].Pincode;
-        if (pin) set('pinCode', String(pin));
-      }
+      const pin = await lookupPincodeForCity(cityName, form.state || selectedStateCode);
+      if (pin) set('pinCode', pin);
     } catch {
       /* best-effort fallback */
     } finally {
@@ -464,7 +457,7 @@ export default function StoreSupplierCartScreen() {
                 <TextInput
                   style={styles.input}
                   value={form.pinCode}
-                  onChangeText={v => set('pinCode', v.replace(/\D/g, ''))}
+                  onChangeText={v => set('pinCode', v.replace(/\D/g, '').slice(0, 6))}
                   placeholder="6-digit PIN code"
                   keyboardType="numeric"
                   maxLength={6}
@@ -800,7 +793,7 @@ const getStyles = (isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+      backgroundColor: 'transparent',
     },
     sectionHeaderRow: {
       flexDirection: 'row',

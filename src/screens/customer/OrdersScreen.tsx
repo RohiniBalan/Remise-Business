@@ -33,7 +33,6 @@ import { isValidPlacedOrder } from '../../utils/orderValidation';
 import RefundModal, { isCashPaidOrder } from '../../components/common/RefundModal';
 import StoreReviewModal from '../../components/common/StoreReviewModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import BrandHeader from '../../components/common/BrandHeader';
 import { useTheme } from '../../context/ThemeContext';
 import { useTranslation, translateProductName } from '../../i18n';
 import {
@@ -205,7 +204,8 @@ function getStatusUI(
     };
   return {
     color: CustomerColors.warning,
-    text: t('orders.processingExpectedBy').replace('{{date}}', deliveryDate),
+    // Only the status word: the expected date is not shown
+    text: t('orders.processingExpectedBy').split(',')[0].trim(),
     subText: t('orders.processingDesc'),
   };
 }
@@ -546,15 +546,14 @@ export default function OrdersScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.center, { backgroundColor: isDark ? '#0b0f19' : CustomerColors.bg }]}>
+      <View style={[styles.center, { backgroundColor: 'transparent' }]}>
         <ActivityIndicator size="large" color={CustomerColors.primary} />
       </View>
     );
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: isDark ? '#0b0f19' : CustomerColors.bg }]}>
-      <BrandHeader />
+    <View style={[styles.container, { backgroundColor: 'transparent' }]}>
       {loadError ? (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{loadError}</Text>
@@ -855,7 +854,7 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F1F3F6' },
+  container: { flex: 1, backgroundColor: 'transparent' },
   errorBanner: {
     backgroundColor: '#FFFBEB',
     borderWidth: 1,

@@ -18,6 +18,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/t
 import { requestCameraPermission } from '../../utils/permissions';
 import { useTheme } from '../../context/ThemeContext';
 import { resolveImageUrl } from '../../utils/imageUrl';
+import { useHiddenCategories, filterVisibleCategories } from '../../utils/hiddenCategories';
 
 type Step = 'idle' | 'scanning' | 'review' | 'saving' | 'done' | 'error';
 type Tier = { minQty: string; price: string };
@@ -66,12 +67,18 @@ export default function SellerScanUploadScreen() {
   const [customSubcategory, setCustomSubcategory] = useState('');
   const [initialExtractedForm, setInitialExtractedForm] = useState<any>(null);
 
+  const hiddenCats = useHiddenCategories();
   const categoryOptions = useMemo(() => {
     const predefined = getCategories();
     const dynamic = (categories || []).map((c: any) => (typeof c === 'string' ? c : c?.name)).filter(Boolean);
     const custom = form.category ? [form.category] : [];
-    return Array.from(new Set([...predefined, ...dynamic, ...custom]));
-  }, [categories, form.category]);
+    return filterVisibleCategories(
+      Array.from(new Set([...predefined, ...dynamic, ...custom])),
+      hiddenCats,
+      undefined,
+      [form.category],
+    );
+  }, [categories, form.category, hiddenCats]);
 
   const subcategoryOptions = useMemo(() => {
     return getSubcategories(form.category);
@@ -677,7 +684,7 @@ function Field({ label, style, styles, isDark, ...props }: any) {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   dropZone: {
     minHeight: 160,
     borderRadius: BorderRadius.lg,

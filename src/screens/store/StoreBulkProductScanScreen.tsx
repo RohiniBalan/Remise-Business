@@ -301,7 +301,7 @@ export default function StoreBulkProductScanScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   banner: {
     backgroundColor: isDark ? '#134e4a' : CustomerColors.mint,
     borderWidth: 1,
@@ -404,7 +404,7 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
   addAllBtnText: { color: '#fff', fontWeight: '800', fontSize: FontSizes.base },
   doneContainer: {
     flex: 1,
-    backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.xl,

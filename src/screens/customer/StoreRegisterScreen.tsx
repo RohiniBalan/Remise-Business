@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { lookupPincodeForCity } from '../../utils/pincodeLookup';
 import {
   View,
   Text,
@@ -13,6 +14,7 @@ import {
   Modal,
   FlatList,
   KeyboardTypeOptions,
+  StatusBar,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Geolocation from '@react-native-community/geolocation';
@@ -40,7 +42,6 @@ import {
   EyeOff,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { storeApi } from '../../api/storeApi';
 import { contactApi } from '../../api/contentApi';
 import SuccessModal from '../../components/common/SuccessModal';
@@ -87,7 +88,8 @@ export default function StoreRegisterScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { user, token, login } = useAuth();
-  const { isDark, colors } = useTheme();
+  // The store registration process page always uses the light theme, whatever the app theme is.
+  const isDark = false;
   const { language } = useTranslation();
 
   const storeType =
@@ -100,11 +102,15 @@ export default function StoreRegisterScreen() {
 
   const [currentStep, setCurrentStep] = useState(1);
 
+  // Account phone/email are prefilled and locked on the store registration form
+  const accountPhone = String((user as any)?.mobilenumber || '').replace(/\D/g, '').slice(-10);
+  const accountEmail = String(user?.email || '').trim();
+
   const [form, setForm] = useState({
     name: '',
     description: '',
-    phone: '',
-    email: user?.email || '',
+    phone: accountPhone,
+    email: accountEmail,
     category: 'Food & Beverages',
     pan: '',
     panName: '',
@@ -118,11 +124,21 @@ export default function StoreRegisterScreen() {
     pinCode: '',
     latitude: '',
     longitude: '',
-    legalBusinessName: user?.fullname || '',
+    legalBusinessName: '',
     accountNumber: '',
     confirmAccountNumber: '',
     ifscCode: '',
   });
+
+  // Sync account phone/email once the logged-in user is available
+  useEffect(() => {
+    if (!accountPhone && !accountEmail) return;
+    setForm(f => ({
+      ...f,
+      phone: accountPhone || f.phone,
+      email: accountEmail || f.email,
+    }));
+  }, [accountPhone, accountEmail]);
 
   // Cashfree Verification States
   const [panVerified, setPanVerified] = useState(false);
@@ -220,14 +236,8 @@ export default function StoreRegisterScreen() {
   const lookupPincode = async (cityName: string) => {
     if (!cityName) return;
     try {
-      const res = await fetch(
-        `https://api.postalpincode.in/postoffice/${encodeURIComponent(cityName)}`,
-      );
-      const data = await res.json();
-      if (data?.[0]?.Status === 'Success' && data[0]?.PostOffice?.length) {
-        const pin = data[0].PostOffice[0].Pincode;
-        if (pin) set('pinCode', String(pin));
-      }
+      const pin = await lookupPincodeForCity(cityName, form.state);
+      if (pin) set('pinCode', pin);
     } catch (e) {
       // silent
     }
@@ -1025,7 +1035,8 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
   };
 
   return (
-    <View style={[styles.screenContainer, isDark && { backgroundColor: '#0a0f1d' }]}>
+    <View style={styles.screenContainer}>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <ScrollView
         style={styles.container}
         contentContainerStyle={{
@@ -1171,6 +1182,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
               <Field
                 label="Contact Phone *"
                 value={form.phone}
+                editable={!accountPhone}
                 onChangeText={v => set('phone', v.replace(/\D/g, '').slice(0, 10))}
                 placeholder="9876543210"
                 keyboardType="number-pad"
@@ -1181,6 +1193,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
               <Field
                 label="Contact Email *"
                 value={form.email}
+                editable={!accountEmail}
                 onChangeText={v => set('email', v)}
                 placeholder="store@email.com"
                 keyboardType="email-address"
@@ -1579,7 +1592,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                     <Fingerprint size={16} color={aadhaarVerified ? '#047857' : (isDark ? '#38bdf8' : '#0284c7')} />
                     <Text style={[styles.fieldLabel, { marginBottom: 0, flex: 1 }, isDark && { color: '#e2e8f0' }]}>
-                      Aadhaar Number (UIDAI OKYC)
+                      Aadhaar Number (UIDAI OKYC) (Optional)
                     </Text>
                   </View>
                   {aadhaarVerified ? (
@@ -1889,7 +1902,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
               <Field
                 label="PIN Code *"
                 value={form.pinCode}
-                onChangeText={v => set('pinCode', v.replace(/\D/g, ''))}
+                onChangeText={v => set('pinCode', v.replace(/\D/g, '').slice(0, 6))}
                 placeholder="e.g. 600001"
                 maxLength={6}
                 keyboardType="number-pad"
@@ -2201,7 +2214,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
               <View style={styles.kycTrustCard}>
                 <View style={styles.rowBetween}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Lock size={15} color="#2dd4bf" />
+                    <Lock size={15} color="#0d9488" />
                     <Text style={styles.kycTrustTitle}>Cashfree KYC Trust Summary</Text>
                   </View>
                   <View style={styles.kycTrustBadge}>
@@ -2220,7 +2233,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
                     <Text
                       style={[
                         styles.kycGridValue,
-                        panVerified && { color: '#34d399' },
+                        panVerified && { color: '#047857' },
                       ]}
                     >
                       {panVerified ? '✓ Verified' : 'Pending'}
@@ -2236,7 +2249,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
                     <Text
                       style={[
                         styles.kycGridValue,
-                        aadhaarVerified && { color: '#34d399' },
+                        aadhaarVerified && { color: '#047857' },
                       ]}
                     >
                       {aadhaarVerified ? '✓ Verified' : 'Pending'}
@@ -2252,7 +2265,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
                     <Text
                       style={[
                         styles.kycGridValue,
-                        gstinVerified && { color: '#34d399' },
+                        gstinVerified && { color: '#047857' },
                       ]}
                     >
                       {gstinVerified ? '✓ Verified' : form.gstin ? 'Pending' : 'Optional'}
@@ -2268,7 +2281,7 @@ Registered at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }
                     <Text
                       style={[
                         styles.kycGridValue,
-                        bankVerified && { color: '#34d399' },
+                        bankVerified && { color: '#047857' },
                       ]}
                     >
                       {bankVerified ? '✓ Verified' : 'Pending'}
@@ -2550,6 +2563,7 @@ interface FieldProps {
   maxLength?: number;
   rightElement?: React.ReactNode;
   error?: string;
+  editable?: boolean;
 }
 
 function Field({
@@ -2565,27 +2579,28 @@ function Field({
   maxLength,
   rightElement,
   error,
+  editable = true,
 }: FieldProps) {
-  const { isDark } = useTheme();
   return (
     <View style={styles.fieldWrapper}>
-      <Text style={[styles.fieldLabel, isDark && { color: '#e2e8f0' }]}>{label}</Text>
+      <Text style={styles.fieldLabel}>{label}</Text>
       <View style={{ position: 'relative', justifyContent: 'center' }}>
         <TextInput
           style={[
             styles.input,
             {
-              backgroundColor: isDark ? '#0f172a' : '#ffffff',
-              color: isDark ? '#ffffff' : '#111827',
-              borderColor: error ? '#dc2626' : (isDark ? '#334155' : '#cbd5e1'),
+              backgroundColor: editable ? '#ffffff' : '#f1f5f9',
+              color: editable ? '#111827' : '#475569',
+              borderColor: error ? '#dc2626' : '#cbd5e1',
               paddingRight: rightElement ? 44 : Spacing.md,
             },
             multiline && styles.textArea,
           ]}
           value={value}
           onChangeText={onChangeText}
+          editable={editable}
           placeholder={placeholder}
-          placeholderTextColor={isDark ? '#94a3b8' : '#64748b'}
+          placeholderTextColor="#64748b"
           multiline={multiline}
           numberOfLines={numberOfLines}
           keyboardType={keyboardType}
@@ -2610,7 +2625,7 @@ function Field({
 }
 
 const styles = StyleSheet.create({
-  screenContainer: { flex: 1, backgroundColor: '#f8fafc' },
+  screenContainer: { flex: 1, backgroundColor: 'transparent' },
   container: { flex: 1 },
   title: {
     fontSize: FontSizes.xxl,
@@ -2666,7 +2681,7 @@ const styles = StyleSheet.create({
   stepNumber: {
     fontSize: FontSizes.sm,
     fontWeight: '700',
-    color: '#94a3b8',
+    color: '#64748b',
   },
   stepNumberActive: {
     color: '#ffffff',
@@ -2674,7 +2689,7 @@ const styles = StyleSheet.create({
   stepLabel: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#94a3b8',
+    color: '#64748b',
     marginTop: 4,
     textAlign: 'center',
   },
@@ -2947,7 +2962,9 @@ const styles = StyleSheet.create({
 
   // KYC Trust Card
   kycTrustCard: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     borderRadius: BorderRadius.xl,
     padding: Spacing.md,
     marginTop: Spacing.sm,
@@ -2955,10 +2972,12 @@ const styles = StyleSheet.create({
   kycTrustTitle: {
     fontSize: FontSizes.xs,
     fontWeight: '800',
-    color: '#ffffff',
+    color: '#0f172a',
   },
   kycTrustBadge: {
-    backgroundColor: 'rgba(45, 212, 191, 0.2)',
+    backgroundColor: '#ccfbf1',
+    borderWidth: 1,
+    borderColor: '#99f6e4',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
@@ -2966,7 +2985,7 @@ const styles = StyleSheet.create({
   kycTrustBadgeText: {
     fontSize: 9,
     fontWeight: '800',
-    color: '#2dd4bf',
+    color: '#0f766e',
   },
   kycGrid: {
     flexDirection: 'row',
@@ -2975,29 +2994,29 @@ const styles = StyleSheet.create({
   },
   kycGridItem: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#ffffff',
     borderRadius: BorderRadius.md,
     padding: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: '#e2e8f0',
   },
   kycGridItemSuccess: {
-    backgroundColor: 'rgba(6, 78, 59, 0.4)',
-    borderColor: 'rgba(52, 211, 153, 0.4)',
+    backgroundColor: '#ecfdf5',
+    borderColor: '#6ee7b7',
   },
   kycGridLabel: {
     fontSize: 9,
-    color: '#94a3b8',
+    color: '#64748b',
   },
   kycGridValue: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#cbd5e1',
+    color: '#334155',
     marginTop: 2,
   },
   kycTrustSubtitle: {
     fontSize: 9,
-    color: '#94a3b8',
+    color: '#64748b',
     marginTop: Spacing.xs,
   },
 

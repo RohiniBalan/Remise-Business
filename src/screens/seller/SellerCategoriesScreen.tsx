@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { Layers, Plus, Trash2 } from 'lucide-react-native';
+import { Layers, Plus, Trash2, Square, CheckSquare } from 'lucide-react-native';
 import { useSellerDashboard } from '../../context/SellerDashboardContext';
 import { storeProductApi } from '../../api/storeProductApi';
 import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/theme';
 import { mergeCategories } from '../../utils/storeCategories';
 import { useTheme } from '../../context/ThemeContext';
 import { useTranslation, translateCategory } from '../../i18n';
+import { useCategoryVisibilityToggle, isCategoryHidden } from '../../utils/hiddenCategories';
 
 export default function SellerCategoriesScreen() {
   const { categories, products, loading, refresh } = useSellerDashboard();
@@ -26,6 +27,7 @@ export default function SellerCategoriesScreen() {
   );
 
   const mergedCategories = mergeCategories(categories || []);
+  const { hiddenList, toggle: toggleCategoryVisibility, savingName } = useCategoryVisibilityToggle();
 
   const handleAdd = async () => {
     if (!name.trim()) return;
@@ -92,6 +94,7 @@ export default function SellerCategoriesScreen() {
       </View>
 
       <Text style={styles.listHeader}>{t('store.allCategoriesCount')} ({mergedCategories.length})</Text>
+      <Text style={styles.visibilityHint}>{t('store.categoryVisibilityHint')}</Text>
 
       <FlatList
         data={mergedCategories}
@@ -102,6 +105,17 @@ export default function SellerCategoriesScreen() {
           const count = countByCategory[c.name] || 0;
           return (
             <View style={styles.row}>
+              <TouchableOpacity
+                onPress={() => toggleCategoryVisibility(c.name, mergedCategories.map(m => m.name))}
+                disabled={!!savingName}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: !isCategoryHidden(c.name, hiddenList) }}
+              >
+                {isCategoryHidden(c.name, hiddenList)
+                  ? <Square size={20} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+                  : <CheckSquare size={20} color={isDark ? '#2DD4BF' : CustomerColors.teal600} />}
+              </TouchableOpacity>
               <View style={styles.rowIcon}>
                 <Layers size={15} color={isDark ? '#2DD4BF' : CustomerColors.teal600} />
               </View>
@@ -141,8 +155,8 @@ export default function SellerCategoriesScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
     addForm: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
       margin: Spacing.md,
@@ -174,6 +188,12 @@ const getStyles = (isDark: boolean) =>
       borderRadius: BorderRadius.md,
     },
     errorText: { color: CustomerColors.primary, fontSize: FontSizes.xs, marginTop: Spacing.sm },
+    visibilityHint: {
+      fontSize: FontSizes.xs,
+      color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
+      marginHorizontal: Spacing.md,
+      marginBottom: Spacing.xs,
+    },
     listHeader: {
       fontSize: FontSizes.xs,
       fontWeight: '800',

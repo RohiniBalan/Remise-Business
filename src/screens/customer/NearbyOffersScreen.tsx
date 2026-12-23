@@ -41,7 +41,6 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { offersApi } from '../../api/offersApi';
 import { smartOrderApi } from '../../api/smartOrderApi';
-import { productApi } from '../../api/productApi';
 import { creditApi } from '../../api/creditApi';
 import { GATEWAY_URL } from '../../api/endpoints';
 import {
@@ -1042,22 +1041,11 @@ function OrderModal({
       const qty = parseInt(form.quantity, 10) || 1;
       const totalAmount = Number(total);
 
-      // Pre-resolve store product ID by matching title if possible (matching web parity)
-      let resolvedProductId = offer._id;
-      try {
-        if (offer.storeId) {
-          const storeProdsRes = await productApi.getByStore(offer.storeId);
-          const storeProducts = storeProdsRes.data?.data || storeProdsRes.data || [];
-          const matched = storeProducts.find(
-            (p: any) => p.title?.trim().toLowerCase() === offer.title?.trim().toLowerCase()
-          );
-          if (matched?._id || matched?.id) {
-            resolvedProductId = matched._id || matched.id;
-          }
-        }
-      } catch (lookupErr) {
-        // Fallback to offer._id
-      }
+      // Always send the OFFER's own id. The payment service looks the offer up by
+      // this id to charge the authoritative offer price; swapping in a same-named
+      // store product id made that lookup fail and the order was rejected with
+      // "Client-supplied offerPrice override is not permitted."
+      const resolvedProductId = offer._id;
 
       const cartItems = [
         {
@@ -1330,7 +1318,7 @@ function OrderModal({
                 }))}
                 onSelect={async (cityName: string) => {
                   set('city', cityName);
-                  const pin = await lookupPincode(cityName);
+                  const pin = await lookupPincode(cityName, form.state || selectedStateCode);
                   if (pin) {
                     set('pinCode', pin);
                   }
@@ -1345,8 +1333,9 @@ function OrderModal({
                   placeholder={txt.pinCode}
                   placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
                   keyboardType="number-pad"
+                  maxLength={6}
                   value={form.pinCode}
-                  onChangeText={v => set('pinCode', v)}
+                  onChangeText={v => set('pinCode', v.replace(/\D/g, '').slice(0, 6))}
                 />
               </View>
 

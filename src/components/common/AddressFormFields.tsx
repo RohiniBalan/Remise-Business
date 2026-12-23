@@ -60,7 +60,7 @@ export default function AddressFormFields({ data, onChange }: Props) {
     const canonicalCity = key || label;
     onChange('city', canonicalCity);
     // Auto lookup pincode
-    const pin = await lookupPincode(canonicalCity);
+    const pin = await lookupPincode(canonicalCity, data.state);
     if (pin) {
       onChange('pinCode', pin);
     }
@@ -155,7 +155,7 @@ export default function AddressFormFields({ data, onChange }: Props) {
             value={data.city || ''}
             placeholder={selectedStateObj ? (t('checkout.selectCity') || 'Select City') : (t('checkout.selectState') || 'Select state first')}
             options={cityOptions}
-            disabled={!selectedStateObj}
+            disabled={!data.state}
             onSelect={handleCitySelect}
           />
         </View>
@@ -170,10 +170,11 @@ export default function AddressFormFields({ data, onChange }: Props) {
           <TextInput
             style={[styles.input, isDark && { backgroundColor: '#1F2937', borderColor: '#374151', color: '#FFFFFF' }]}
             value={data.pinCode}
-            onChangeText={v => onChange('pinCode', v)}
+            onChangeText={v => onChange('pinCode', v.replace(/\D/g, '').slice(0, 6))}
             placeholder={t('checkout.pincodePlaceholder') || 'PIN code'}
             placeholderTextColor={placeholderColor}
             keyboardType="number-pad"
+            maxLength={6}
           />
         </View>
         <View style={styles.half}>

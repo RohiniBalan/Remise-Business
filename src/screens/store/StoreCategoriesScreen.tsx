@@ -1,18 +1,21 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { Layers, Plus, Trash2 } from 'lucide-react-native';
+import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { Layers, Plus, Trash2, Square, CheckSquare } from 'lucide-react-native';
 import { useStoreDashboard } from '../../context/StoreDashboardContext';
 import { useTheme } from '../../context/ThemeContext';
 import { storeProductApi } from '../../api/storeProductApi';
 import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/theme';
 import { mergeCategories } from '../../utils/storeCategories';
 import { useTranslation, translateCategory } from '../../i18n';
+import { useCategoryVisibilityToggle, isCategoryHidden } from '../../utils/hiddenCategories';
 
 export default function StoreCategoriesScreen() {
   const { categories, products, loading, refresh } = useStoreDashboard();
   const { isDark } = useTheme();
   const { t, language } = useTranslation();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
+  const { width: windowWidth } = useWindowDimensions();
+  const cardWidth = (windowWidth - Spacing.md * 2 - Spacing.sm) / 2;
 
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
@@ -27,6 +30,7 @@ export default function StoreCategoriesScreen() {
   );
 
   const mergedCategories = mergeCategories(categories || []);
+  const { hiddenList, toggle: toggleCategoryVisibility, savingName } = useCategoryVisibilityToggle();
 
   const handleAdd = async () => {
     if (!name.trim()) return;
@@ -63,6 +67,8 @@ export default function StoreCategoriesScreen() {
 
   return (
     <View style={styles.container}>
+      <Text style={styles.pageHeading}>{t('store.category') || 'Category'}</Text>
+
       <View style={styles.addForm}>
         <Text style={styles.formTitle}>{t('store.addNewCategory')}</Text>
         <View style={styles.addRow}>
@@ -81,18 +87,45 @@ export default function StoreCategoriesScreen() {
       </View>
 
       <Text style={styles.listHeader}>{t('store.allCategoriesCount').replace('{count}', String(mergedCategories.length))}</Text>
+      <Text style={styles.visibilityHint}>{t('store.categoryVisibilityHint')}</Text>
 
       <FlatList
         data={mergedCategories}
         keyExtractor={c => c._id}
+        numColumns={2}
+        columnWrapperStyle={styles.columnWrapper}
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Text style={styles.emptyText}>{t('store.noCategoriesYet')}</Text>}
         renderItem={({ item: c }) => {
           const count = countByCategory[c.name] || 0;
           return (
-            <View style={styles.row}>
-              <View style={styles.rowIcon}>
-                <Layers size={15} color={isDark ? '#2DD4BF' : CustomerColors.teal600} />
+            <View style={[styles.row, { width: cardWidth }]}>
+              <View style={styles.cardTopRow}>
+                <View style={styles.cardTopLeft}>
+                  <TouchableOpacity
+                    onPress={() => toggleCategoryVisibility(c.name, mergedCategories.map(m => m.name))}
+                    disabled={!!savingName}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: !isCategoryHidden(c.name, hiddenList) }}
+                  >
+                    {isCategoryHidden(c.name, hiddenList)
+                      ? <Square size={20} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+                      : <CheckSquare size={20} color={isDark ? '#2DD4BF' : CustomerColors.teal600} />}
+                  </TouchableOpacity>
+                  <View style={styles.rowIcon}>
+                    <Layers size={15} color={isDark ? '#2DD4BF' : CustomerColors.teal600} />
+                  </View>
+                </View>
+                {!c.isDefault && (
+                  <TouchableOpacity
+                    style={styles.deleteBtn}
+                    onPress={() => handleDelete(c._id, c.name)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Trash2 size={15} color={isDark ? '#F87171' : CustomerColors.primary} />
+                  </TouchableOpacity>
+                )}
               </View>
               <View style={styles.rowContent}>
                 <Text style={styles.rowName} numberOfLines={2}>
@@ -111,15 +144,6 @@ export default function StoreCategoriesScreen() {
                   )}
                 </View>
               </View>
-              {!c.isDefault && (
-                <TouchableOpacity
-                  style={styles.deleteBtn}
-                  onPress={() => handleDelete(c._id, c.name)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Trash2 size={15} color={isDark ? '#F87171' : CustomerColors.primary} />
-                </TouchableOpacity>
-              )}
             </View>
           );
         }}
@@ -130,11 +154,21 @@ export default function StoreCategoriesScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+    pageHeading: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+      letterSpacing: -0.3,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.md,
+    },
     addForm: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
-      margin: Spacing.md,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.sm,
+      marginBottom: Spacing.md,
       padding: Spacing.lg,
       borderRadius: BorderRadius.md,
       borderWidth: 1,
@@ -163,6 +197,12 @@ const getStyles = (isDark: boolean) =>
       borderRadius: BorderRadius.md,
     },
     errorText: { color: isDark ? '#F87171' : CustomerColors.primary, fontSize: FontSizes.xs, marginTop: Spacing.sm },
+    visibilityHint: {
+      fontSize: FontSizes.xs,
+      color: isDark ? '#9CA3AF' : CustomerColors.textSecondary,
+      marginHorizontal: Spacing.md,
+      marginBottom: Spacing.xs,
+    },
     listHeader: {
       fontSize: FontSizes.xs,
       fontWeight: '800',
@@ -174,18 +214,26 @@ const getStyles = (isDark: boolean) =>
       marginTop: Spacing.xs,
     },
     list: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.xxl },
+    columnWrapper: { gap: Spacing.sm, marginBottom: Spacing.sm },
     emptyText: { textAlign: 'center', color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, paddingVertical: Spacing.xl },
     row: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
       borderRadius: BorderRadius.md,
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : '#F1F5F9',
-      paddingHorizontal: Spacing.md,
-      paddingVertical: 12,
-      marginBottom: Spacing.sm,
+      padding: Spacing.md,
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    cardTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    cardTopLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
     },
     rowIcon: {
       width: 32,
@@ -196,7 +244,6 @@ const getStyles = (isDark: boolean) =>
       justifyContent: 'center',
     },
     rowContent: {
-      flex: 1,
       minWidth: 0,
     },
     rowName: {
@@ -239,9 +286,8 @@ const getStyles = (isDark: boolean) =>
       color: isDark ? '#2DD4BF' : CustomerColors.teal700,
     },
     deleteBtn: {
-      padding: 6,
+      padding: 4,
       alignItems: 'center',
       justifyContent: 'center',
-      marginLeft: 4,
     },
   });

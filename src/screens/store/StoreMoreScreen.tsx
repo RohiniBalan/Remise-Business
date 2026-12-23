@@ -114,7 +114,7 @@ export default function StoreMoreScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
     header: { fontSize: FontSizes.sm, fontWeight: '800', color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, marginBottom: Spacing.sm, textTransform: 'uppercase', letterSpacing: 0.5 },
     card: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,

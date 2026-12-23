@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -33,6 +33,7 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 import { smartOrderApi } from '../../api/smartOrderApi';
+import type { ForwardTrackingResult } from '../../api/smartOrderApi';
 import { useTheme } from '../../context/ThemeContext';
 import { CustomerColors, Spacing, FontSizes, BorderRadius, Shadows } from '../../styles/theme';
 import { GATEWAY_URL } from '../../api/endpoints';
@@ -140,6 +141,47 @@ export default function StoreOrderTrackingScreen() {
 
   const currentStatus = order?.deliveryStatus || 'Pending';
   const driver = order?.deliveryPerson || {};
+  const isForwardOrder = order?.deliveryProvider === 'shadowfax_forward';
+
+  // Shadowfax Forward: read-only courier tracking. Fetched once when the
+  // screen shows a Forward order and on explicit refresh only (NOT on the 6s
+  // poll, which only reloads the order from the database).
+  const [forwardInfo, setForwardInfo] = useState<ForwardTrackingResult | null>(null);
+  const [forwardLoading, setForwardLoading] = useState(false);
+  const [forwardError, setForwardError] = useState('');
+  const forwardInFlightRef = useRef(false);
+
+  const loadForwardTracking = useCallback(async () => {
+    if (!orderId || forwardInFlightRef.current) return;
+    forwardInFlightRef.current = true;
+    setForwardLoading(true);
+    setForwardError('');
+    try {
+      const res = await smartOrderApi.getForwardTracking(orderId);
+      if (res.data?.success && res.data.data) {
+        setForwardInfo(res.data.data as ForwardTrackingResult);
+      } else {
+        setForwardError(res.data?.message || 'Live courier tracking is unavailable');
+      }
+    } catch (err: any) {
+      setForwardError(
+        err?.response?.data?.message || err?.message || 'Live courier tracking is unavailable'
+      );
+    } finally {
+      forwardInFlightRef.current = false;
+      setForwardLoading(false);
+    }
+  }, [orderId]);
+
+  useEffect(() => {
+    if (isForwardOrder) loadForwardTracking();
+  }, [isForwardOrder, loadForwardTracking]);
+
+  const fwd = order?.shadowfaxForwardDetails || {};
+  const fwdAwb = forwardInfo?.awbNumber || fwd.awbNumber || '';
+  const fwdTrackingUrl = forwardInfo?.trackingUrl || fwd.trackingUrl || '';
+  const fwdStatus = forwardInfo?.tracking?.status || forwardInfo?.status || fwd.status || '';
+  const fwdHistory = forwardInfo?.tracking?.trackingHistory || [];
   const webBase = GATEWAY_URL.replace(/:\d+$/, ':4000').replace(/\/api\/?$/, '');
   const deliveryUrl = order?.deliveryToken ? `${webBase}/delivery/${order.deliveryToken}` : '';
 
@@ -265,19 +307,85 @@ export default function StoreOrderTrackingScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.statusMode}>
-                  {tDeliv.modePrefix} {order.deliveryMode === 'portal_delivery' ? tDeliv.remiseNetworkMode : tDeliv.storeDeliveryMode}
+                  {isForwardOrder
+                    ? 'Provider: Shadowfax Express (Courier)'
+                    : `${tDeliv.modePrefix} ${order.deliveryMode === 'portal_delivery' ? tDeliv.remiseNetworkMode : tDeliv.storeDeliveryMode}`}
                 </Text>
-                <Text style={styles.statusText}>{translateMilestone(currentStatus)}</Text>
+                <Text style={styles.statusText}>{isForwardOrder ? (fwdStatus || currentStatus) : translateMilestone(currentStatus)}</Text>
               </View>
               <View style={styles.statusBadge}>
-                <Text style={styles.statusBadgeText}>{translateMilestone(currentStatus)}</Text>
+                <Text style={styles.statusBadgeText}>{isForwardOrder ? (fwdStatus || currentStatus) : translateMilestone(currentStatus)}</Text>
               </View>
             </View>
           </View>
 
 
-          {/* Assigned Driver Card */}
-          {driver?.name ? (
+          {/* Shadowfax Forward courier card (never shows local rider info) */}
+          {isForwardOrder ? (
+            <View style={styles.driverCard}>
+              <View style={styles.driverRow}>
+                <View style={styles.driverAvatar}>
+                  <Truck size={18} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.driverName}>Shadowfax Express</Text>
+                  <Text style={styles.driverVehicle}>AWB: {fwdAwb || 'Pending'}</Text>
+                </View>
+                {fwdAwb ? (
+                  <TouchableOpacity
+                    style={styles.callBtn}
+                    onPress={() =>
+                      Share.share({
+                        message: `Shadowfax AWB ${fwdAwb}${fwdTrackingUrl ? `\nTrack: ${fwdTrackingUrl}` : ''}`,
+                      }).catch(() => {})
+                    }
+                  >
+                    <Share2 size={13} color="#FFFFFF" />
+                    <Text style={styles.callBtnText}>Share</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+              <View style={styles.driverFooter}>
+                <Text style={styles.driverEtaText}>
+                  {fwd.serviceTier ? `Tier: ${String(fwd.serviceTier).toUpperCase()}` : ''}
+                  {fwd.routingCode ? `  Hub: ${fwd.routingCode}` : ''}
+                  {forwardInfo?.tracking?.currentLocation ? `  At: ${forwardInfo.tracking.currentLocation}` : ''}
+                </Text>
+                <TouchableOpacity
+                  style={styles.shareDriverLinkBtn}
+                  onPress={loadForwardTracking}
+                  disabled={forwardLoading}
+                >
+                  {forwardLoading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.shareDriverLinkBtnText}>Refresh courier status</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+              {forwardError ? <Text style={styles.errorSub}>{forwardError}</Text> : null}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                {fwdTrackingUrl && /^https?:\/\//i.test(fwdTrackingUrl) ? (
+                  <TouchableOpacity
+                    style={styles.shareDriverLinkBtn}
+                    onPress={() => Linking.openURL(fwdTrackingUrl).catch(() => {})}
+                  >
+                    <ExternalLink size={12} color="#FFFFFF" />
+                    <Text style={styles.shareDriverLinkBtnText}>Track</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {fwd.labelUrl && /^https?:\/\//i.test(fwd.labelUrl) ? (
+                  <TouchableOpacity
+                    style={styles.shareDriverLinkBtn}
+                    onPress={() => Linking.openURL(fwd.labelUrl).catch(() => {})}
+                  >
+                    <ExternalLink size={12} color="#FFFFFF" />
+                    <Text style={styles.shareDriverLinkBtnText}>Shipping label</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          ) : driver?.name ? (
             <View style={styles.driverCard}>
               <View style={styles.driverRow}>
                 <View style={styles.driverAvatar}>
@@ -362,7 +470,8 @@ export default function StoreOrderTrackingScreen() {
             </View>
           </View>
 
-          {/* Quick Milestone Override Buttons */}
+          {/* Quick Milestone Override Buttons (not available for courier shipments) */}
+          {!isForwardOrder && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{tDeliv.quickMilestoneOverride}</Text>
             <View style={styles.milestoneButtonsRow}>
@@ -392,6 +501,36 @@ export default function StoreOrderTrackingScreen() {
               ))}
             </View>
           </View>
+          )}
+
+          {/* Courier shipment history (Forward only) */}
+          {isForwardOrder && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Courier shipment history</Text>
+              {fwdHistory.length === 0 ? (
+                <Text style={styles.emptyTimelineText}>
+                  No courier scans yet. Status updates arrive automatically from the courier and cannot be changed manually.
+                </Text>
+              ) : (
+                fwdHistory.map((h, idx) => (
+                  <View key={`${h.status}-${idx}`} style={styles.timelineItem}>
+                    <View style={styles.timelineIndexWrap}>
+                      <Text style={styles.timelineIndexText}>{idx + 1}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.timelineStatus}>
+                        {h.status}{h.location ? ` · ${h.location}` : ''}
+                      </Text>
+                      {h.timestamp ? (
+                        <Text style={styles.timelineTime}>{new Date(h.timestamp).toLocaleString()}</Text>
+                      ) : null}
+                      {h.remarks ? <Text style={styles.timelineNote}>{h.remarks}</Text> : null}
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
 
           {/* Milestone Timeline History */}
           <View style={styles.card}>
@@ -518,7 +657,7 @@ const getStyles = (isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0B0F17' : '#F4F7F9',
+      backgroundColor: 'transparent',
     },
     header: {
       flexDirection: 'row',

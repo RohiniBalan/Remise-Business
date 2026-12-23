@@ -199,6 +199,7 @@ export default function StoreDeliveriesScreen() {
 
   return (
     <View style={styles.container}>
+      <Text style={styles.pageHeading}>Delivery Log</Text>
       <View style={styles.statsGrid}>
         <View style={styles.statsRow}>
           <View style={[styles.statCard, { borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder }]}>
@@ -477,8 +478,17 @@ export default function StoreDeliveriesScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+    pageHeading: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+      letterSpacing: -0.3,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.md,
+      marginBottom: Spacing.xs,
+    },
     statsGrid: {
       paddingHorizontal: Spacing.md,
       marginTop: Spacing.sm,

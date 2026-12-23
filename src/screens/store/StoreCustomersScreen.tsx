@@ -1,7 +1,10 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Search, Star, Users, Tag } from 'lucide-react-native';
+import { Search, Star, Users, Tag, Ticket } from 'lucide-react-native';
+import { useAuth } from '../../context/AuthContext';
+import CreateCouponModal, { CouponStatusPill } from '../../components/store/CreateCouponModal';
+import { couponApi, StoreCoupon, isAccountCustomerId } from '../../api/couponApi';
 import { useOptionalStoreDashboard } from '../../context/StoreDashboardContext';
 import { useOptionalSellerDashboard } from '../../context/SellerDashboardContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -20,6 +23,30 @@ export default function StoreCustomersScreen() {
   const sellerDash = useOptionalSellerDashboard();
   const dash = (storeDash && storeDash.store) ? storeDash : ((sellerDash && sellerDash.store) ? sellerDash : (storeDash || sellerDash || {}));
   const { orders = [], storeNameByOwnerId = {} } = dash as any;
+  const storeId: string | undefined = (dash as any)?.store?._id;
+  const { user } = useAuth();
+  // Coupons are issued by Store Owners only (enforced again by the backend).
+  const canIssueCoupons = user?.role === 'store_owner' && Boolean(storeId);
+  const [storeCoupons, setStoreCoupons] = useState<StoreCoupon[]>([]);
+  const [couponCustomer, setCouponCustomer] = useState<{ customerId: string; name: string } | null>(null);
+
+  useEffect(() => {
+    if (!canIssueCoupons || !storeId) return;
+    let cancelled = false;
+    couponApi.listForStore(storeId)
+      .then(res => { if (!cancelled) setStoreCoupons(res.data?.data || []); })
+      .catch(() => { /* coupon history is optional; customer list keeps working */ });
+    return () => { cancelled = true; };
+  }, [canIssueCoupons, storeId]);
+
+  const couponsByCustomer = useMemo(() => {
+    const map: Record<string, StoreCoupon[]> = {};
+    for (const cp of storeCoupons) (map[cp.customerId] ||= []).push(cp);
+    return map;
+  }, [storeCoupons]);
+  const upsertCoupon = useCallback((cp: StoreCoupon) => {
+    setStoreCoupons(list => [cp, ...list.filter(x => x.id !== cp.id)]);
+  }, []);
   const [search, setSearch] = useState('');
   const [onlyRecurring, setOnlyRecurring] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -62,6 +89,7 @@ export default function StoreCustomersScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.toolbar}>
+        <Text style={styles.screenTitle}>{t('store.customersTitle') || 'Customers'}</Text>
         <View style={styles.searchBox}>
           <Search size={14} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
           <TextInput
@@ -169,26 +197,69 @@ export default function StoreCustomersScreen() {
                       </View>
                     ))}
                   </View>
-                  <TouchableOpacity
-                    style={styles.offerBtn}
-                    onPress={() => navigation.navigate('NewOffer', { customerId: c.customerId || c.key, customerName: c.name })}
-                  >
-                    <Tag size={13} color="#fff" />
-                    <Text style={styles.offerBtnText}>{t('store.createOfferBtn')}</Text>
-                  </TouchableOpacity>
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity
+                      style={styles.offerBtn}
+                      onPress={() => navigation.navigate('NewOffer', { customerId: c.customerId || c.key, customerName: c.name })}
+                    >
+                      <Tag size={13} color="#fff" />
+                      <Text style={styles.offerBtnText}>{t('store.createOfferBtn')}</Text>
+                    </TouchableOpacity>
+                    {canIssueCoupons && isAccountCustomerId(c.customerId) ? (
+                      <TouchableOpacity
+                        style={styles.couponBtn}
+                        onPress={() => setCouponCustomer({ customerId: c.customerId, name: displayName })}
+                        accessibilityRole="button"
+                      >
+                        <Ticket size={13} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
+                        <Text style={styles.couponBtnText}>Create Coupon</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
                 </View>
               )}
+
+              {canIssueCoupons && isAccountCustomerId(c.customerId) && (couponsByCustomer[c.customerId] || []).length > 0 ? (
+                <View style={styles.couponChips}>
+                  <Text style={styles.recurLabel}>Coupons</Text>
+                  {couponsByCustomer[c.customerId].slice(0, 4).map(cp => (
+                    <TouchableOpacity key={cp.id} style={styles.couponChip} onPress={() => setCouponCustomer({ customerId: c.customerId, name: displayName })}>
+                      <Text style={styles.couponChipCode}>{cp.code}</Text>
+                      <CouponStatusPill status={cp.status} isDark={isDark} />
+                      {cp.whatsapp.status === 'FAILED' ? <Text style={{ color: CustomerColors.primary, fontWeight: '800' }}>!</Text> : null}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
             </View>
           );
         }}
       />
+
+      {couponCustomer && storeId ? (
+        <CreateCouponModal
+          visible
+          onClose={() => setCouponCustomer(null)}
+          isDark={isDark}
+          storeId={storeId}
+          customer={couponCustomer}
+          existingCoupons={couponsByCustomer[couponCustomer.customerId] || []}
+          onCouponsChanged={upsertCoupon}
+        />
+      ) : null}
     </View>
   );
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   toolbar: { padding: Spacing.md, paddingBottom: 0 },
+  screenTitle: {
+    fontSize: FontSizes.xl,
+    fontWeight: '800',
+    color: isDark ? '#FFFFFF' : CustomerColors.black,
+    marginBottom: Spacing.sm,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -233,4 +304,10 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
   chipText: { fontSize: 11, fontWeight: '600', color: isDark ? '#2DD4BF' : CustomerColors.teal700 },
   offerBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: CustomerColors.primary, paddingHorizontal: Spacing.md, paddingVertical: 8, borderRadius: BorderRadius.md },
   offerBtnText: { color: '#fff', fontWeight: '700', fontSize: FontSizes.xs },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  couponBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: isDark ? '#111827' : CustomerColors.white, borderWidth: 1, borderColor: CustomerColors.teal600, paddingHorizontal: Spacing.md, paddingVertical: 8, borderRadius: BorderRadius.md },
+  couponBtnText: { color: isDark ? '#2DD4BF' : CustomerColors.teal700, fontWeight: '700', fontSize: FontSizes.xs },
+  couponChips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: Spacing.sm },
+  couponChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: isDark ? '#374151' : CustomerColors.steelBorder, borderRadius: BorderRadius.md, paddingHorizontal: 6, paddingVertical: 3 },
+  couponChipCode: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5, color: isDark ? '#E5E7EB' : CustomerColors.black },
 });

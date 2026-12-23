@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { lookupPincodeForCity } from '../../utils/pincodeLookup';
 import {
   View,
   Text,
@@ -161,13 +162,8 @@ export default function CartCheckoutModal({
 
     setIsFetchingPin(true);
     try {
-      const res = await fetch(
-        `https://api.postalpincode.in/postoffice/${encodeURIComponent(cityName)}`,
-      );
-      const data = await res.json();
-      if (data[0]?.Status === 'Success' && data[0].PostOffice?.length > 0) {
-        setField('pinCode', data[0].PostOffice[0].Pincode);
-      }
+      const pin = await lookupPincodeForCity(cityName, form.state);
+      if (pin) setField('pinCode', pin);
     } catch {
       /* best-effort */
     } finally {
@@ -594,9 +590,10 @@ export default function CartCheckoutModal({
                     ]}
                     value={form.pinCode}
                     onChangeText={(v: string) =>
-                      setField('pinCode', v.replace(/[^0-9]/g, ''))
+                      setField('pinCode', v.replace(/[^0-9]/g, '').slice(0, 6))
                     }
                     keyboardType="number-pad"
+                    maxLength={6}
                     placeholder="e.g. 600001"
                     placeholderTextColor={isDark ? '#94A3B8' : '#9CA3AF'}
                   />

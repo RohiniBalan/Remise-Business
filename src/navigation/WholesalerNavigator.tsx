@@ -10,21 +10,21 @@ import {
   User as UserIcon,
   Truck,
   Store,
-  SlidersHorizontal,
   LogOut,
   CheckCircle,
   AlertCircle,
   Layers,
-  Plus,
   Tag,
   Users,
   Globe,
+  TrendingUp,
 } from 'lucide-react-native';
 import LanguageSelectorModal from '../components/common/LanguageSelectorModal';
 import { useTranslation } from '../i18n';
 import {
   View,
   Text,
+  Image,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -33,15 +33,29 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import RemiseLoading from '../components/common/RemiseLoading';
+import NoBusinessProfileView from '../components/common/NoBusinessProfileView';
+import { resolveImageUrl } from '../utils/imageUrl';
+import { BusinessTabBarItem } from '../components/navigation/BusinessBottomTabBar';
+import MerchantBottomTabBar, { MerchantStackTabBar } from '../components/navigation/MerchantTabBar';
+
+// Categories, Customers and Settings are collapsed into the bar's "More"
+// sheet for Wholesaler/Home Business — there are too many tab destinations
+// (8) to show one icon each without the row getting cramped and the labels
+// unreadably small. Every item keeps its own route; this only changes which
+// ones get a dedicated bar icon vs. live in the "More" sheet.
+const MERCHANT_OVERFLOW_KEYS = ['WholesalerCategories', 'WholesalerCustomers', 'WholesalerSettings'];
+import BusinessHeaderBrand from '../components/navigation/BusinessHeaderBrand';
+import { BusinessBackgroundLayout } from '../components/navigation/BusinessAmbientBackground';
 import {
   SellerDashboardProvider,
   useSellerDashboard,
 } from '../context/SellerDashboardContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import SellerOverviewScreen from '../screens/seller/SellerOverviewScreen';
-import SellerCategoriesScreen from '../screens/seller/SellerCategoriesScreen';
-import SellerProductsScreen from '../screens/seller/SellerProductsScreen';
+import MerchantOverviewScreen from '../screens/seller/MerchantOverviewScreen';
+import MerchantAnalyticsScreen from '../screens/seller/MerchantAnalyticsScreen';
+import MerchantCategoriesScreen from '../screens/seller/MerchantCategoriesScreen';
+import MerchantProductsScreen from '../screens/seller/MerchantProductsScreen';
 import StoreOffersScreen from '../screens/store/StoreOffersScreen';
 import StoreCustomersScreen from '../screens/store/StoreCustomersScreen';
 import NewOfferScreen from '../screens/store/NewOfferScreen';
@@ -66,6 +80,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../styles/them
 
 export type WholesalerTabParamList = {
   WholesalerOverview: undefined;
+  WholesalerAnalytics: undefined;
   WholesalerCategories: undefined;
   WholesalerProducts: undefined;
   WholesalerOffers: undefined;
@@ -116,30 +131,14 @@ export type WholesalerStackParamList = {
 const Tab = createBottomTabNavigator<WholesalerTabParamList>();
 const Stack = createNativeStackNavigator<WholesalerStackParamList>();
 
-function WholesalerHeaderTitle({ children }: { children?: string }) {
-  const { store } = useSellerDashboard();
-  const { isDark } = useTheme();
-  const { t } = useTranslation();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  return (
-    <View style={styles.headerTitleWrap}>
-      <View style={styles.headerNameRow}>
-        <Truck size={14} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
-        <Text style={styles.headerStoreName} numberOfLines={1}>
-          {store?.name || t('store.wholesalerDashboard')}
-        </Text>
-        <View style={styles.roleBadge}>
-          <Text style={styles.roleBadgeText}>{t('store.wholesaler') || 'Wholesaler'}</Text>
-        </View>
-      </View>
-      <Text style={styles.headerTabTitle}>{children}</Text>
-    </View>
-  );
+function WholesalerHeaderTitle(_props: { children?: string }) {
+  return <BusinessHeaderBrand />;
 }
 
 function WholesalerUserMenu() {
   const navigation = useNavigation<any>();
   const { user, logout } = useAuth();
+  const { store } = useSellerDashboard();
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
@@ -147,6 +146,7 @@ function WholesalerUserMenu() {
 
   const displayName = user?.fullname || user?.name || t('store.wholesaler') || 'Wholesaler';
   const isVerified = user?.isEmailVerified !== false;
+  const storeLogo = store?.logo ? resolveImageUrl(store.logo) : null;
 
   const close = () => setOpen(false);
   const go = (screen: string, params?: any) => {
@@ -161,7 +161,11 @@ function WholesalerUserMenu() {
   return (
     <>
       <TouchableOpacity style={styles.headerIconBtn} onPress={() => setOpen(true)}>
-        <UserIcon size={18} color={CustomerColors.primary} />
+        {storeLogo ? (
+          <Image source={{ uri: storeLogo }} style={styles.headerStoreLogo} />
+        ) : (
+          <UserIcon size={18} color={CustomerColors.primary} />
+        )}
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
@@ -208,8 +212,6 @@ function WholesalerUserMenu() {
                 <Text style={styles.menuItemText}>{t('store.deliveriesTab') || 'Deliveries Log'}</Text>
               </TouchableOpacity>
 
-              <View style={styles.menuDivider} />
-
               <TouchableOpacity
                 style={styles.menuItem}
                 onPress={() => go('AccountSettings', { initialTab: 'account' })}
@@ -217,15 +219,6 @@ function WholesalerUserMenu() {
                 <SettingsIcon size={15} color="#9CA3AF" />
                 <Text style={styles.menuItemText}>{t('store.settingsTab') || 'Settings'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => go('AccountSettings', { initialTab: 'preferences' })}
-              >
-                <SlidersHorizontal size={15} color="#9CA3AF" />
-                <Text style={styles.menuItemText}>{t('settings.preferencesTab') || 'Preferences'}</Text>
-              </TouchableOpacity>
-
-              <View style={styles.menuDivider} />
 
               <TouchableOpacity style={styles.menuItem} onPress={handleSignOut}>
                 <LogOut size={15} color="#FF0000" />
@@ -274,13 +267,40 @@ function WholesalerHeaderRight() {
   );
 }
 
-function WholesalerTabs() {
+function WholesalerTabs({ onActiveTabChange }: { onActiveTabChange?: (name: keyof WholesalerTabParamList) => void }) {
   const { newOrderCount } = useSellerDashboard();
   const { isDark } = useTheme();
   const { t } = useTranslation();
+  const rawAnalyticsLabel = t('admin.analytics') || 'Analytics';
+  const analyticsLabel = rawAnalyticsLabel.charAt(0).toUpperCase() + rawAnalyticsLabel.slice(1);
   return (
+    <BusinessBackgroundLayout isDark={isDark}>
     <Tab.Navigator
+      tabBar={props => (
+        <MerchantBottomTabBar
+          {...props}
+          overflowKeys={MERCHANT_OVERFLOW_KEYS}
+          moreLabel={t('common.more') || 'More'}
+          extraItems={[
+            {
+              key: 'StoreDeliveries',
+              label: t('store.deliveriesTab') || 'Deliveries',
+              isFocused: false,
+              onPress: () => props.navigation.navigate('StoreDeliveries'),
+              renderIcon: ({ color, size }) => <Truck color={color} size={size} />,
+            },
+          ]}
+        />
+      )}
+      screenListeners={{
+        state: e => {
+          const st = (e.data as any)?.state;
+          const activeRouteName = st?.routes?.[st?.index]?.name as keyof WholesalerTabParamList | undefined;
+          if (activeRouteName && onActiveTabChange) onActiveTabChange(activeRouteName);
+        },
+      }}
       screenOptions={{
+        sceneStyle: { backgroundColor: 'transparent' },
         headerShown: true,
         headerTitle: props => <WholesalerHeaderTitle {...props} />,
         headerRight: () => <WholesalerHeaderRight />,
@@ -293,15 +313,23 @@ function WholesalerTabs() {
     >
       <Tab.Screen
         name="WholesalerOverview"
-        component={SellerOverviewScreen}
+        component={MerchantOverviewScreen}
         options={{
           title: t('store.overview'),
           tabBarIcon: ({ color, size }) => <BarChart2 color={color} size={size} />,
         }}
       />
       <Tab.Screen
+        name="WholesalerAnalytics"
+        component={MerchantAnalyticsScreen}
+        options={{
+          title: analyticsLabel,
+          tabBarIcon: ({ color, size }) => <TrendingUp color={color} size={size} />,
+        }}
+      />
+      <Tab.Screen
         name="WholesalerCategories"
-        component={SellerCategoriesScreen}
+        component={MerchantCategoriesScreen}
         options={{
           title: t('store.categoriesTab'),
           tabBarIcon: ({ color, size }) => <Layers color={color} size={size} />,
@@ -309,7 +337,7 @@ function WholesalerTabs() {
       />
       <Tab.Screen
         name="WholesalerProducts"
-        component={SellerProductsScreen}
+        component={MerchantProductsScreen}
         options={{
           title: t('store.productsTab'),
           tabBarIcon: ({ color, size }) => <Package color={color} size={size} />,
@@ -335,7 +363,7 @@ function WholesalerTabs() {
         name="WholesalerOrders"
         component={SellerOrdersScreen}
         options={{
-          title: t('store.incomingOrders'),
+          title: t('store.ordersTab'),
           tabBarIcon: ({ color, size }) => <ShoppingBag color={color} size={size} />,
           tabBarBadge: newOrderCount > 0 ? newOrderCount : undefined,
           tabBarBadgeStyle: { backgroundColor: '#FF0000' },
@@ -350,14 +378,13 @@ function WholesalerTabs() {
         }}
       />
     </Tab.Navigator>
+    </BusinessBackgroundLayout>
   );
 }
 
 function WholesalerDashboardGate({ children }: { children: React.ReactNode }) {
   const navigation = useNavigation<any>();
   const { loading, noStore } = useSellerDashboard();
-  const { isDark } = useTheme();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
 
   if (loading) {
     return (
@@ -371,126 +398,233 @@ function WholesalerDashboardGate({ children }: { children: React.ReactNode }) {
 
   if (noStore) {
     return (
-      <View style={styles.center}>
-        <View style={styles.noStoreIconCircle}>
-          <Truck size={32} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
-        </View>
-        <Text style={styles.noStoreTitle}>No wholesale business profile found</Text>
-        <Text style={styles.noStoreSubtitle}>
-          Please register your wholesale business to start managing bulk orders.
-        </Text>
-        <TouchableOpacity
-          style={styles.registerBtn}
-          onPress={() => navigation.navigate('StoreRegister')}
-        >
-          <Plus size={16} color="#FFFFFF" />
-          <Text style={styles.registerBtnText}>Register Wholesale Business</Text>
-        </TouchableOpacity>
-      </View>
+      <NoBusinessProfileView
+        Icon={Truck}
+        title="No wholesale business profile found"
+        subtitle="Please register your wholesale business to start managing bulk orders."
+        buttonLabel="Register Wholesale Business"
+        onPress={() => navigation.navigate('StoreRegister')}
+      />
     );
   }
 
   return <>{children}</>;
 }
 
+function WholesalerStackBar({
+  activeTab,
+  navigation,
+}: {
+  activeTab: keyof WholesalerTabParamList;
+  navigation: any;
+}) {
+  const { newOrderCount } = useSellerDashboard();
+  const { t } = useTranslation();
+
+  const items: BusinessTabBarItem[] = [
+    {
+      key: 'WholesalerOverview',
+      label: t('store.overview'),
+      isFocused: activeTab === 'WholesalerOverview',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerOverview' }),
+      renderIcon: ({ color, size }) => <BarChart2 color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerAnalytics',
+      label: (() => {
+        const raw = t('admin.analytics') || 'Analytics';
+        return raw.charAt(0).toUpperCase() + raw.slice(1);
+      })(),
+      isFocused: activeTab === 'WholesalerAnalytics',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerAnalytics' }),
+      renderIcon: ({ color, size }) => <TrendingUp color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerCategories',
+      label: t('store.categoriesTab'),
+      isFocused: activeTab === 'WholesalerCategories',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerCategories' }),
+      renderIcon: ({ color, size }) => <Layers color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerProducts',
+      label: t('store.productsTab'),
+      isFocused: activeTab === 'WholesalerProducts',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerProducts' }),
+      renderIcon: ({ color, size }) => <Package color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerOffers',
+      label: t('store.offersTab'),
+      isFocused: activeTab === 'WholesalerOffers',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerOffers' }),
+      renderIcon: ({ color, size }) => <Tag color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerCustomers',
+      label: t('store.customersTab'),
+      isFocused: activeTab === 'WholesalerCustomers',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerCustomers' }),
+      renderIcon: ({ color, size }) => <Users color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerOrders',
+      label: t('store.ordersTab'),
+      isFocused: activeTab === 'WholesalerOrders',
+      badge: newOrderCount > 0 ? newOrderCount : undefined,
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerOrders' }),
+      renderIcon: ({ color, size }) => <ShoppingBag color={color} size={size} />,
+    },
+    {
+      key: 'WholesalerSettings',
+      label: t('store.settingsTab'),
+      isFocused: activeTab === 'WholesalerSettings',
+      onPress: () => navigation.navigate('WholesalerTabs', { screen: 'WholesalerSettings' }),
+      renderIcon: ({ color, size }) => <SettingsIcon color={color} size={size} />,
+    },
+  ];
+
+  return (
+    <MerchantStackTabBar
+      items={items}
+      overflowKeys={MERCHANT_OVERFLOW_KEYS}
+      moreLabel={t('common.more') || 'More'}
+      extraItems={[
+        {
+          key: 'StoreDeliveries',
+          label: t('store.deliveriesTab') || 'Deliveries',
+          isFocused: false,
+          onPress: () => navigation.navigate('StoreDeliveries'),
+          renderIcon: ({ color, size }) => <Truck color={color} size={size} />,
+        },
+      ]}
+    />
+  );
+}
+
 export default function WholesalerNavigator() {
   const { isDark } = useTheme();
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<keyof WholesalerTabParamList>('WholesalerOverview');
+
+  const stackHeaderOptions = {
+    headerShown: true,
+    headerBackVisible: false,
+    headerLeft: () => null,
+    headerTitle: () => <BusinessHeaderBrand />,
+    headerRight: () => <WholesalerHeaderRight />,
+    headerStyle: { backgroundColor: isDark ? '#111827' : '#FFFFFF' },
+    headerTintColor: isDark ? '#F9FAFB' : '#111827',
+  };
+
   return (
     <SellerDashboardProvider>
       <WholesalerDashboardGate>
         <Stack.Navigator
+          screenLayout={({ children, route, navigation }) =>
+            route.name === 'WholesalerTabs' ? (
+              children
+            ) : (
+              <BusinessBackgroundLayout isDark={isDark}>
+                <View style={{ flex: 1 }}>{children}</View>
+                <WholesalerStackBar activeTab={activeTab} navigation={navigation} />
+              </BusinessBackgroundLayout>
+            )
+          }
           screenOptions={{
             headerShown: false,
+            contentStyle: { backgroundColor: 'transparent' },
             headerStyle: { backgroundColor: isDark ? '#111827' : '#FFFFFF' },
             headerTintColor: isDark ? '#F9FAFB' : '#111827',
           }}
         >
-          <Stack.Screen name="WholesalerTabs" component={WholesalerTabs} />
+          <Stack.Screen name="WholesalerTabs">
+            {() => <WholesalerTabs onActiveTabChange={setActiveTab} />}
+          </Stack.Screen>
           <Stack.Screen
             name="NewOffer"
             component={NewOfferScreen}
-            options={{ headerShown: true, title: t('store.newOfferBtn') || 'Create Offer' }}
+            options={{ ...stackHeaderOptions, title: t('store.newOfferBtn') || 'Create Offer' }}
           />
           <Stack.Screen
             name="SellerCategories"
-            component={SellerCategoriesScreen}
-            options={{ headerShown: true, title: t('store.categoriesTab') || 'Wholesale Categories' }}
+            component={MerchantCategoriesScreen}
+            options={{ ...stackHeaderOptions, title: t('store.categoriesTab') || 'Wholesale Categories' }}
           />
           <Stack.Screen
             name="SellerProductForm"
             component={SellerProductFormScreen}
-            options={{ headerShown: true, title: t('store.productsTab') || 'Wholesale Product' }}
+            options={{ ...stackHeaderOptions, title: t('store.productsTab') || 'Wholesale Product' }}
           />
           <Stack.Screen
             name="SellerManageBrands"
             component={SellerManageBrandsScreen}
-            options={{ headerShown: true, title: t('store.manageBrands') || 'Manage Wholesale Brands' }}
+            options={{ ...stackHeaderOptions, title: t('store.manageBrands') || 'Manage Wholesale Brands' }}
           />
           <Stack.Screen
             name="SellerScanUpload"
             component={SellerScanUploadScreen}
-            options={{ headerShown: true, title: t('store.scanPaperList') || 'Scan Paper & Add Product' }}
+            options={{ ...stackHeaderOptions, title: t('store.scanPaperList') || 'Scan Paper & Add Product' }}
           />
           <Stack.Screen
             name="SellerBulkScanUpload"
             component={SellerBulkScanUploadScreen}
-            options={{ headerShown: true, title: t('store.bulkProductScan') || 'Scan Wholesale Product List' }}
+            options={{ ...stackHeaderOptions, title: t('store.bulkProductScan') || 'Scan Wholesale Product List' }}
           />
           <Stack.Screen
             name="Profile"
             component={ProfileScreen}
-            options={{ headerShown: true, title: t('common.myProfile') || 'Profile' }}
+            options={{ ...stackHeaderOptions, title: t('common.myProfile') || 'Profile' }}
           />
           <Stack.Screen
             name="Orders"
             component={OrdersScreen}
-            options={{ headerShown: true, title: t('common.myOrders') || 'My Orders' }}
+            options={{ ...stackHeaderOptions, title: t('common.myOrders') || 'My Orders' }}
           />
           <Stack.Screen
             name="OrderDetail"
             component={OrderDetailScreen}
-            options={{ headerShown: false }}
+            options={{ ...stackHeaderOptions }}
           />
           <Stack.Screen
             name="OrderTracking"
             component={OrderTrackingScreen}
-            options={{ headerShown: true, title: t('order.trackOrder') || 'Track Order' }}
+            options={{ ...stackHeaderOptions, title: t('order.trackOrder') || 'Track Order' }}
           />
           <Stack.Screen
             name="Settings"
             component={AccountSettingsScreen}
-            options={{ headerShown: true, title: t('settings.settingsTitle') || 'Settings' }}
+            options={{ ...stackHeaderOptions, title: t('settings.settingsTitle') || 'Settings' }}
           />
           <Stack.Screen
             name="Wishlist"
             component={WishlistScreen}
-            options={{ headerShown: true, title: t('common.myWishlist') || 'My Wishlist' }}
+            options={{ ...stackHeaderOptions, title: t('common.myWishlist') || 'My Wishlist' }}
           />
           <Stack.Screen
             name="Notifications"
             component={NotificationScreen}
-            options={{ headerShown: true, title: t('common.notifications') || 'Notifications' }}
+            options={{ ...stackHeaderOptions, title: t('common.notifications') || 'Notifications' }}
           />
           <Stack.Screen
             name="AccountSettings"
             component={AccountSettingsScreen}
-            options={{ headerShown: true, title: t('store.settingsTab') || 'Settings' }}
+            options={{ ...stackHeaderOptions, title: t('store.settingsTab') || 'Settings' }}
           />
           <Stack.Screen
             name="StoreDeliveries"
             component={StoreDeliveriesScreen}
-            options={{ headerShown: true, title: t('store.deliveriesTab') || 'Deliveries Log' }}
+            options={{ ...stackHeaderOptions, title: t('store.deliveriesTab') || 'Deliveries Log' }}
           />
           <Stack.Screen
             name="StoreOrderTracking"
             component={StoreOrderTrackingScreen}
-            options={{ headerShown: true, title: t('store.orderTracking') || 'Live Order Tracking' }}
+            options={{ ...stackHeaderOptions, title: t('store.orderTracking') || 'Live Order Tracking' }}
           />
           <Stack.Screen
             name="ProductDetail"
             component={ProductDetailScreen}
-            options={{ headerShown: false }}
+            options={{ ...stackHeaderOptions }}
           />
         </Stack.Navigator>
       </WholesalerDashboardGate>
@@ -577,30 +711,46 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
   },
   headerIconRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 2,
     marginRight: 8,
     alignItems: 'center',
   },
   headerIconBtn: {
     width: 32,
     height: 32,
-    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
+  },
+  headerStoreLogo: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.15)' : CustomerColors.steelBorder,
   },
   headerIconBadge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
+    top: 1,
+    right: 1,
     backgroundColor: CustomerColors.primary,
     borderRadius: 8,
-    minWidth: 14,
-    height: 14,
+    minWidth: 16,
+    height: 16,
+    borderWidth: 1.5,
+    borderColor: isDark ? '#111827' : '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
   },
-  headerIconBadgeText: { color: '#fff', fontSize: 8, fontWeight: '800' },
+  headerIconBadgeText: {
+    color: '#fff',
+    fontSize: 9,
+    lineHeight: 11,
+    fontWeight: '800',
+    includeFontPadding: false,
+    textAlign: 'center',
+  },
   menuBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',

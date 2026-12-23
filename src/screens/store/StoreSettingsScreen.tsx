@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { lookupPincodeForCity } from '../../utils/pincodeLookup';
 import { View, Text, TextInput, Image, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, FlatList, Platform } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { QrCode, Save, CheckCircle, RefreshCw, LogOut, ChevronDown, X, Camera, Store, CheckCircle2 } from 'lucide-react-native';
@@ -11,6 +12,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/t
 import { indianStates, getCities } from '../../utils/indiaLocation';
 import { mergeCategories } from '../../utils/storeCategories';
 import { resolveImageUrl } from '../../utils/imageUrl';
+import { useCommissionConfig } from '../../utils/platformFee';
 import { useTranslation, translateCategory, translateState, translateCity } from '../../i18n';
 
 const STORE_CATEGORIES = ['Food & Beverages', 'Grocery', 'Fashion', 'Electronics', 'Pharmacy', 'Toys', 'Home & Living', 'Beauty', 'Sports', 'Other'];
@@ -24,6 +26,7 @@ export default function StoreSettingsScreen() {
   const { isDark } = useTheme();
   const { t, language } = useTranslation();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
+  const commissionConfig = useCommissionConfig();
 
   const [logoUri, setLogoUri] = useState<string | null>(store?.logo || null);
   const [logoAsset, setLogoAsset] = useState<any>(null);
@@ -115,11 +118,8 @@ export default function StoreSettingsScreen() {
     set('city', cityName);
     if (!cityName) return;
     try {
-      const res = await fetch(`https://api.postalpincode.in/postoffice/${encodeURIComponent(cityName)}`);
-      const data = await res.json();
-      if (data[0]?.Status === 'Success' && data[0].PostOffice?.length > 0) {
-        set('pinCode', data[0].PostOffice[0].Pincode);
-      }
+      const pin = await lookupPincodeForCity(cityName, form.state);
+      if (pin) set('pinCode', pin);
     } catch {
       // pincode lookup is best-effort — leave existing value on failure
     }
@@ -180,7 +180,7 @@ export default function StoreSettingsScreen() {
     try {
       const res = await storeApi.onboardRazorpay({
         legalBusinessName: form.legalBusinessName || store?.businessDetails?.legalBusinessName || form.name,
-        businessType: 'individual',
+        businessType: store?.businessDetails?.businessType || 'individual',
         pan: form.pan || store?.businessDetails?.pan || store?.pan,
         gstin: form.gstin || store?.businessDetails?.gstin || store?.gstin,
         bankAccount: {
@@ -199,6 +199,8 @@ export default function StoreSettingsScreen() {
       }
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to connect Razorpay Route.');
+      // Show the saved Failed / Pending status and its reason.
+      if (err?.response?.data?.data) await refresh();
     } finally {
       setOnboardingRoute(false);
     }
@@ -306,6 +308,7 @@ export default function StoreSettingsScreen() {
           value={form.state}
           placeholder={t('store.selectStatePlaceholder')}
           options={stateOptions}
+          editable
           onSelect={handleStateSelect}
           styles={styles}
           isDark={isDark}
@@ -316,12 +319,13 @@ export default function StoreSettingsScreen() {
           placeholder={form.state ? t('store.selectCityPlaceholder') : 'Select a state first'}
           options={cityOptions}
           disabled={!form.state}
+          editable
           onSelect={handleCitySelect}
           styles={styles}
           isDark={isDark}
         />
 
-        <Field label={t('store.pinCodeLabel')} value={form.pinCode} onChangeText={v => set('pinCode', v)} keyboardType="numeric" styles={styles} isDark={isDark} />
+        <Field label={t('store.pinCodeLabel')} value={form.pinCode} onChangeText={v => set('pinCode', v.replace(/\D/g, '').slice(0, 6))} keyboardType="numeric" maxLength={6} styles={styles} isDark={isDark} />
 
         <View style={styles.qrSection}>
           <Text style={styles.qrTitle}>UPI Payment QR Code</Text>
@@ -353,7 +357,7 @@ export default function StoreSettingsScreen() {
             <View style={[
               styles.routeBadge,
               store?.razorpayAccountId
-                ? (store?.razorpayRouteStatus !== 'under_review' && store?.razorpayRouteStatus !== 'rejected' && store?.razorpayRouteStatus !== 'suspended')
+                ? store?.razorpayRouteStatus === 'active'
                   ? styles.routeBadgeActive
                   : styles.routeBadgePending
                 : styles.routeBadgeNone
@@ -361,20 +365,20 @@ export default function StoreSettingsScreen() {
               <Text style={[
                 styles.routeBadgeText,
                 store?.razorpayAccountId
-                  ? (store?.razorpayRouteStatus !== 'under_review' && store?.razorpayRouteStatus !== 'rejected' && store?.razorpayRouteStatus !== 'suspended')
+                  ? store?.razorpayRouteStatus === 'active'
                     ? styles.routeBadgeTextActive
                     : styles.routeBadgeTextPending
                   : styles.routeBadgeTextNone
               ]}>
-                {store?.razorpayAccountId
-                  ? (store?.razorpayRouteStatus === 'under_review'
-                      ? 'ROUTE: UNDER REVIEW'
-                      : store?.razorpayRouteStatus === 'rejected'
-                        ? 'ROUTE: REJECTED'
-                        : store?.razorpayRouteStatus === 'suspended'
-                          ? 'ROUTE: SUSPENDED'
-                          : 'ROUTE: ACTIVE')
-                  : 'ROUTE: NOT CONNECTED'}
+                {store?.razorpayRouteStatus === 'active'
+                  ? 'ROUTE: ACTIVE'
+                  : store?.razorpayRouteStatus === 'under_review' || store?.razorpayRouteStatus === 'created'
+                    ? 'ROUTE: PENDING'
+                    : store?.razorpayRouteStatus === 'rejected'
+                      ? 'ROUTE: FAILED'
+                      : store?.razorpayRouteStatus === 'suspended'
+                        ? 'ROUTE: SUSPENDED'
+                        : 'ROUTE: NOT CONNECTED'}
               </Text>
             </View>
           </View>
@@ -388,9 +392,25 @@ export default function StoreSettingsScreen() {
                 <Text style={{ fontWeight: '700' }}>Account ID: </Text>{store.razorpayAccountId}
               </Text>
               <Text style={styles.routeInfoText}>
-                <Text style={{ fontWeight: '700' }}>Platform Commission: </Text>{store.commissionPercentage ?? 10}%
+                <Text style={{ fontWeight: '700' }}>Platform Commission: </Text>
+                {commissionConfig.loading
+                  ? 'Loading…'
+                  : commissionConfig.error
+                    ? 'Unavailable'
+                    : !commissionConfig.enabled
+                      ? 'Disabled'
+                      : commissionConfig.type === 'percentage'
+                        ? `${commissionConfig.value}%`
+                        : `₹${commissionConfig.value} flat`}
               </Text>
             </View>
+          ) : null}
+
+          {store?.razorpayOnboarding?.message && store?.razorpayRouteStatus !== 'active' ? (
+            <Text style={[styles.qrSubtitle, { color: store?.razorpayRouteStatus === 'under_review' || store?.razorpayRouteStatus === 'created' ? '#B45309' : '#BE123C' }]}>
+              {store.razorpayOnboarding.message}
+              {store?.razorpayRouteStatus === 'rejected' ? ' Re-enter your bank account number and IFSC code, then retry.' : ''}
+            </Text>
           ) : null}
 
           <Field
@@ -450,7 +470,7 @@ export default function StoreSettingsScreen() {
       </View>
 
       <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
-        <LogOut size={16} color={isDark ? '#F87171' : CustomerColors.primary} />
+        <LogOut size={16} color={isDark ? '#FCA5A5' : '#DC2626'} />
         <Text style={styles.signOutText}>{t('store.signOutBtn')}</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -481,13 +501,14 @@ function Field({
 
 // Modal-based dropdown since RN has no native <select>.
 function SelectField({
-  label, value, placeholder, options, disabled, onSelect, styles, isDark,
+  label, value, placeholder, options, disabled, onSelect, styles, isDark, editable = false,
 }: {
   label: string;
   value: string;
   placeholder: string;
   options: { key: string; label: string; canonicalName?: string }[];
   disabled?: boolean;
+  editable?: boolean;
   onSelect: (key: string, label: string) => void;
   styles: any;
   isDark?: boolean;
@@ -500,16 +521,32 @@ function SelectField({
   return (
     <View style={{ marginBottom: Spacing.md }}>
       <Text style={styles.label}>{label}</Text>
-      <TouchableOpacity
-        style={[styles.input, styles.selectInput, disabled && styles.selectDisabled]}
-        onPress={() => !disabled && setOpen(true)}
-        disabled={disabled}
-      >
-        <Text style={displayLabel ? styles.selectValue : styles.selectPlaceholder} numberOfLines={1}>
-          {displayLabel || placeholder}
-        </Text>
-        <ChevronDown size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
-      </TouchableOpacity>
+      {editable ? (
+        <View style={[styles.input, styles.selectInput, disabled && styles.selectDisabled]}>
+          <TextInput
+            style={[styles.selectValue, { flex: 1, paddingVertical: 0 }]}
+            value={displayLabel}
+            placeholder={placeholder}
+            placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+            onChangeText={text => onSelect(text, text)}
+            editable={!disabled}
+          />
+          <TouchableOpacity onPress={() => !disabled && setOpen(true)} disabled={disabled} hitSlop={8}>
+            <ChevronDown size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <TouchableOpacity
+          style={[styles.input, styles.selectInput, disabled && styles.selectDisabled]}
+          onPress={() => !disabled && setOpen(true)}
+          disabled={disabled}
+        >
+          <Text style={displayLabel ? styles.selectValue : styles.selectPlaceholder} numberOfLines={1}>
+            {displayLabel || placeholder}
+          </Text>
+          <ChevronDown size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
+        </TouchableOpacity>
+      )}
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setOpen(false)}>
@@ -545,8 +582,8 @@ function SelectField({
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
     formCard: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
       borderRadius: BorderRadius.lg,
@@ -682,9 +719,11 @@ const getStyles = (isDark: boolean) =>
       marginTop: Spacing.xl,
       paddingVertical: Spacing.md,
       borderRadius: BorderRadius.md,
-      backgroundColor: isDark ? '#450a0a' : CustomerColors.dangerBg,
+      backgroundColor: isDark ? '#7F1D1D' : '#FEE2E2',
+      borderWidth: 1.2,
+      borderColor: isDark ? '#DC2626' : '#FCA5A5',
     },
-    signOutText: { color: isDark ? '#F87171' : CustomerColors.primary, fontWeight: '700', fontSize: FontSizes.sm },
+    signOutText: { color: isDark ? '#FCA5A5' : '#DC2626', fontWeight: '700', fontSize: FontSizes.sm },
 
     // ── SelectField / modal ──
     selectInput: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

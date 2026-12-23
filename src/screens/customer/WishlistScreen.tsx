@@ -158,7 +158,7 @@ export default function WishlistScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: 'transparent',
   },
   header: {
     paddingHorizontal: Spacing.md,

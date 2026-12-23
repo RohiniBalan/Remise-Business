@@ -459,7 +459,13 @@ export default function CustomerNavigator() {
       <Stack.Screen
         name="StoreRegister"
         component={StoreRegisterScreen}
-        options={{ headerShown: true, title: 'Register Your Store' }}
+        options={{
+          headerShown: true,
+          title: 'Register Your Store',
+          headerStyle: { backgroundColor: '#FFFFFF' },
+          headerTintColor: CustomerColors.black,
+          headerTitleStyle: { color: CustomerColors.black, fontWeight: '700' },
+        }}
       />
       <Stack.Screen
         name="CompareStores"

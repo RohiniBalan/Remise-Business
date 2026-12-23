@@ -398,7 +398,7 @@ export default function SellerProductsScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   searchRow: { paddingHorizontal: Spacing.md, paddingTop: Spacing.md },
   searchBox: {
     flexDirection: 'row',

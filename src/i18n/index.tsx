@@ -15,6 +15,7 @@ export * from './supplierTranslations';
 export * from './deliveryTranslations';
 export * from './deliveryPartnerTranslations';
 export * from './storeReviewsTranslations';
+export * from './contactChangeTranslations';
 export * from './creditTranslations';
 
 export const translations: Record<LanguageCode, TranslationSchema> = {

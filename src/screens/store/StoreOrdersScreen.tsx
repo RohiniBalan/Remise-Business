@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, Alert, Image } from 'react-native';
-import { Search, Store, Truck, ShoppingBag, AlertCircle, FileText, CreditCard, RotateCcw, CheckCircle2, Banknote, QrCode, RefreshCw, X } from 'lucide-react-native';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, Alert, Image, Pressable, Dimensions } from 'react-native';
+import { Search, Store, Truck, ShoppingBag, AlertCircle, FileText, CreditCard, RotateCcw, CheckCircle2, Banknote, QrCode, RefreshCw, X, ChevronDown, Check } from 'lucide-react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 
 import { useStoreDashboard } from '../../context/StoreDashboardContext';
@@ -52,6 +52,9 @@ export default function StoreOrdersScreen() {
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [dropdownPos, setDropdownPos] = useState({ top: 180, left: Spacing.md, width: 220 });
+  const filterBtnRef = useRef<View>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [updating, setUpdating] = useState<string | null>(null);
   const [selectedDeliveryOrder, setSelectedDeliveryOrder] = useState<any>(null);
@@ -116,6 +119,32 @@ export default function StoreOrdersScreen() {
 
   const counts: Record<string, number> = { all: orders.length };
   ORDER_STATUSES.forEach(s => { counts[s] = orders.filter(o => o.status === s).length; });
+
+  const filterOptions = ['all', ...ORDER_STATUSES].map(s => ({
+    key: s,
+    label: s === 'all'
+      ? t.store.allOrdersCount.replace('{count}', String(counts.all))
+      : `${translateStatus(s)} (${counts[s] || 0})`,
+  }));
+  const activeFilterLabel = filterOptions.find(opt => opt.key === filter)?.label || filterOptions[0]?.label || '';
+
+  const openFilterDropdown = () => {
+    const screenWidth = Dimensions.get('window').width;
+    if (filterBtnRef.current) {
+      filterBtnRef.current.measureInWindow((x, y, width, height) => {
+        const menuWidth = Math.max(width, 220);
+        const clampedLeft = Math.min(Math.max(Spacing.md, x), screenWidth - menuWidth - Spacing.md);
+        setDropdownPos({
+          top: y + height + 6,
+          left: clampedLeft,
+          width: menuWidth,
+        });
+        setFilterMenuOpen(true);
+      });
+    } else {
+      setFilterMenuOpen(true);
+    }
+  };
 
   const filtered = orders.filter(o => {
     const matchFilter = filter === 'all' || o.status === filter;
@@ -281,6 +310,8 @@ export default function StoreOrdersScreen() {
 
   return (
     <View style={styles.container}>
+      <Text style={styles.ordersHeading}>{t.store.ordersTab || 'Orders'}</Text>
+
       <View style={styles.topActionBar}>
         <View style={styles.searchRow}>
           <Search size={14} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
@@ -301,15 +332,79 @@ export default function StoreOrdersScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.filterRow}>
-        {['all', ...ORDER_STATUSES].map(s => (
-          <TouchableOpacity key={s} style={[styles.filterChip, filter === s && styles.filterChipActive]} onPress={() => setFilter(s)}>
-            <Text style={[styles.filterChipText, filter === s && styles.filterChipTextActive]}>
-              {s === 'all' ? t.store.allOrdersCount.replace('{count}', String(counts.all)) : `${translateStatus(s)} (${counts[s] || 0})`}
+      <View style={styles.filterBar}>
+        <View ref={filterBtnRef} collapsable={false}>
+          <TouchableOpacity
+            style={styles.filterDropdownBtn}
+            onPress={openFilterDropdown}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.filterDropdownText} numberOfLines={1}>
+              {activeFilterLabel}
             </Text>
+            <ChevronDown
+              size={16}
+              color={isDark ? '#94A3B8' : '#64748B'}
+              style={filterMenuOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
+            />
           </TouchableOpacity>
-        ))}
+        </View>
       </View>
+
+      <Modal
+        visible={filterMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFilterMenuOpen(false)}
+      >
+        <Pressable
+          style={styles.dropdownBackdrop}
+          onPress={() => setFilterMenuOpen(false)}
+        >
+          <View
+            style={[
+              styles.dropdownMenu,
+              { top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width },
+            ]}
+          >
+            {filterOptions.map((opt, idx) => {
+              const active = filter === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[
+                    styles.dropdownMenuItem,
+                    idx === filterOptions.length - 1 && { borderBottomWidth: 0 },
+                    active && styles.dropdownMenuItemActive,
+                  ]}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    setFilter(opt.key);
+                    setFilterMenuOpen(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.dropdownMenuText,
+                      active && styles.dropdownMenuTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {opt.label}
+                  </Text>
+                  {active && (
+                    <Check
+                      size={15}
+                      color={isDark ? '#2DD4BF' : CustomerColors.teal700}
+                      strokeWidth={2.6}
+                    />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
 
       <FlatList
         data={paginatedOrders}
@@ -937,9 +1032,18 @@ export default function StoreOrdersScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    topActionBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginHorizontal: Spacing.md, marginTop: Spacing.md },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+    ordersHeading: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+      letterSpacing: -0.3,
+      marginHorizontal: Spacing.md,
+      marginTop: Spacing.md,
+      marginBottom: Spacing.sm,
+    },
+    topActionBar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginHorizontal: Spacing.md },
     searchRow: {
       flex: 1,
       flexDirection: 'row',
@@ -954,18 +1058,65 @@ const getStyles = (isDark: boolean) =>
     searchInput: { flex: 1, paddingVertical: Spacing.sm, fontSize: FontSizes.sm, color: isDark ? '#FFFFFF' : CustomerColors.black },
     deliveryLogsNavBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: CustomerColors.teal700, paddingHorizontal: 12, paddingVertical: 10, borderRadius: BorderRadius.md },
     deliveryLogsNavBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-    filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, paddingHorizontal: Spacing.md, marginTop: Spacing.sm },
-    filterChip: {
-      paddingHorizontal: Spacing.md,
-      paddingVertical: 6,
-      borderRadius: BorderRadius.pill,
+    filterBar: { paddingHorizontal: Spacing.md, marginTop: Spacing.sm },
+    filterDropdownBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: 10,
+      borderRadius: BorderRadius.md,
       borderWidth: 1,
       borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
     },
-    filterChipActive: { backgroundColor: isDark ? '#134e4a' : CustomerColors.mint, borderColor: isDark ? '#2DD4BF' : CustomerColors.teal600 },
-    filterChipText: { fontSize: 10, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, fontWeight: '600' },
-    filterChipTextActive: { color: isDark ? '#2DD4BF' : CustomerColors.teal700 },
+    filterDropdownText: {
+      flex: 1,
+      fontSize: FontSizes.sm,
+      fontWeight: '700',
+      color: isDark ? '#E2E8F0' : '#1E293B',
+    },
+    dropdownBackdrop: {
+      flex: 1,
+      backgroundColor: 'transparent',
+    },
+    dropdownMenu: {
+      position: 'absolute',
+      backgroundColor: isDark ? '#111827' : CustomerColors.white,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: isDark ? '#334155' : '#DCE7EA',
+      overflow: 'hidden',
+      shadowColor: '#0F172A',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: isDark ? 0.35 : 0.14,
+      shadowRadius: 18,
+      elevation: 10,
+    },
+    dropdownMenuItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      borderBottomWidth: 1,
+      borderBottomColor: isDark ? '#1E293B' : '#F1F5F9',
+    },
+    dropdownMenuItemActive: {
+      backgroundColor: isDark ? 'rgba(45, 212, 191, 0.12)' : '#EFF9FA',
+    },
+    dropdownMenuText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '600',
+      color: isDark ? '#E2E8F0' : '#334155',
+    },
+    dropdownMenuTextActive: {
+      color: isDark ? '#2DD4BF' : CustomerColors.teal700,
+      fontWeight: '700',
+    },
     list: { padding: Spacing.md },
     empty: { alignItems: 'center', paddingVertical: Spacing.xxl, gap: Spacing.sm },
     emptyTitle: { fontSize: FontSizes.base, fontWeight: '700', color: isDark ? '#9CA3AF' : '#374151', textAlign: 'center' },

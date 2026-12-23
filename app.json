@@ -1,9 +1,10 @@
 {
   "name": "RemiseBusinessApp",
   "displayName": "Remise Business",
+  "owner": "rohini_balan",
   "extra": {
     "eas": {
-      "projectId": "498d307f-c993-49f3-b2b0-d5280b1473d5"
+      "projectId": "79090c2e-aeb3-451e-8d64-24643d9514e1"
     }
   }
 }

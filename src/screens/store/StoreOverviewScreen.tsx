@@ -1,13 +1,101 @@
 import React, { useMemo } from 'react';
 import { View, Text, Image, FlatList, TouchableOpacity, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { GATEWAY_URL } from '../../api/endpoints';
-import { Package, Tag, ShoppingBag, IndianRupee, Clock, AlertCircle, TrendingUp, Target, Store, CheckCircle2, Star } from 'lucide-react-native';
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  Stop,
+} from 'react-native-svg';
+import {
+  Package,
+  Tag,
+  ShoppingBag,
+  IndianRupee,
+  Clock,
+  AlertCircle,
+  TrendingUp,
+  Target,
+  Store,
+  CheckCircle2,
+  Star,
+  ChevronRight,
+} from 'lucide-react-native';
 import { useStoreDashboard } from '../../context/StoreDashboardContext';
 import { useTheme } from '../../context/ThemeContext';
 import { CustomerColors, Spacing, FontSizes, BorderRadius, Shadows } from '../../styles/theme';
 import { resolveImageUrl } from '../../utils/imageUrl';
 import { useTranslation, translateProductName, translateCategory } from '../../i18n';
+
+function RevenueTargetRing({
+  pct,
+  isDark,
+}: {
+  pct: number;
+  isDark: boolean;
+}) {
+  const size = 96;
+  const strokeWidth = 10;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const strokeDashoffset = circumference - (clamped / 100) * circumference;
+
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size}>
+        <Defs>
+          <SvgLinearGradient id="overviewTargetRingGrad" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={isDark ? '#2DD4BF' : CustomerColors.teal} />
+            <Stop offset="1" stopColor={isDark ? '#0FA3B1' : '#0d9488'} />
+          </SvgLinearGradient>
+        </Defs>
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={isDark ? '#1E293B' : '#E2F1F3'}
+          strokeWidth={strokeWidth}
+        />
+        {clamped > 0 && (
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke="url(#overviewTargetRingGrad)"
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={`${circumference} ${circumference}`}
+            strokeDashoffset={strokeDashoffset}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </Svg>
+      <View
+        style={{
+          position: 'absolute',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{
+            fontSize: 20,
+            fontWeight: '800',
+            color: isDark ? '#F8FAFC' : '#0F172A',
+            letterSpacing: -0.4,
+          }}
+        >
+          {clamped}%
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 export default function StoreOverviewScreen() {
   const navigation = useNavigation<any>();
@@ -28,27 +116,83 @@ export default function StoreOverviewScreen() {
       .reduce((s, o: any) => s + (o.totalAmount || 0), 0);
   }, [orders]);
 
-  const stats = useMemo(() => {
-    const totalRevenue = orders.filter(o => o.status === 'Delivered').reduce((s, o) => s + (o.totalAmount || 0), 0);
+  const revenueStats = useMemo(() => {
+    const totalRevenue = orders
+      .filter(o => o.status === 'Delivered')
+      .reduce((s, o) => s + (o.totalAmount || 0), 0);
     const offerRevenue = orders
       .filter((o: any) => o.status === 'Delivered' && o._source !== 'smartOrder')
       .reduce((s: number, o: any) => s + (o.totalAmount || 0), 0);
+    return [
+      {
+        label: `${t('store.totalRevenue')} (₹)`,
+        value: `₹${totalRevenue.toLocaleString('en-IN')}`,
+        icon: IndianRupee,
+        color: isDark ? '#34D399' : CustomerColors.success,
+      },
+      {
+        label: `${t('store.offerRevenue')} (₹)`,
+        value: `₹${offerRevenue.toLocaleString('en-IN')}`,
+        icon: IndianRupee,
+        color: isDark ? '#34D399' : CustomerColors.success,
+      },
+    ];
+  }, [orders, isDark, t]);
+
+  const gridStats = useMemo(() => {
     const activeOffers = offers.filter(o => o.isActive && new Date(o.validUntil) > new Date()).length;
     const pendingOrders = orders.filter(o => o.status === 'Pending').length;
     const lowStock = products.filter(p => p.totalStock < 5 && p.availability !== 'Out Of Stock').length;
     return [
-      { label: t('store.totalProducts'), value: products.length, icon: Package, color: isDark ? '#A78BFA' : '#7C3AED' },
-      { label: t('store.activeOffers'), value: activeOffers, icon: Tag, color: isDark ? '#2DD4BF' : CustomerColors.teal700 },
-      { label: t('store.totalOrders'), value: orders.length, icon: ShoppingBag, color: isDark ? '#60A5FA' : '#2563EB' },
-      { label: `${t('store.totalRevenue')} (₹)`, value: `₹${totalRevenue.toLocaleString('en-IN')}`, icon: IndianRupee, color: isDark ? '#34D399' : CustomerColors.success },
-      { label: t('store.pendingOrders'), value: pendingOrders, icon: Clock, color: pendingOrders > 0 ? (isDark ? '#F87171' : CustomerColors.primary) : (isDark ? '#9CA3AF' : '#6B7280') },
-      { label: `${t('store.offerRevenue')} (₹)`, value: `₹${offerRevenue.toLocaleString('en-IN')}`, icon: IndianRupee, color: isDark ? '#34D399' : CustomerColors.success },
-      { label: t('store.lowStock'), value: lowStock, icon: AlertCircle, color: lowStock > 0 ? (isDark ? '#FBBF24' : '#D97706') : (isDark ? '#9CA3AF' : '#6B7280') },
+      // Row 2: 3. Product Sold, 4. Total Products, 5. Active Offers
+      {
+        label: t('store.totalProductsSold'),
+        value: totalProductsSold,
+        icon: TrendingUp,
+        color: isDark ? '#A78BFA' : '#7C3AED',
+      },
+      {
+        label: t('store.totalProducts'),
+        value: products.length,
+        icon: Package,
+        color: isDark ? '#A78BFA' : '#7C3AED',
+      },
+      {
+        label: t('store.activeOffers'),
+        value: activeOffers,
+        icon: Tag,
+        color: isDark ? '#2DD4BF' : CustomerColors.teal700,
+      },
+      // Row 3: 6. Total Orders, 7. Pending Orders, 8. Low Stock
+      {
+        label: t('store.totalOrders'),
+        value: orders.length,
+        icon: ShoppingBag,
+        color: isDark ? '#60A5FA' : '#2563EB',
+      },
+      {
+        label: t('store.pendingOrders'),
+        value: pendingOrders,
+        icon: Clock,
+        color: pendingOrders > 0 ? (isDark ? '#F87171' : CustomerColors.primary) : (isDark ? '#9CA3AF' : '#6B7280'),
+      },
+      {
+        label: t('store.lowStock'),
+        value: lowStock,
+        icon: AlertCircle,
+        color: lowStock > 0 ? (isDark ? '#FBBF24' : '#D97706') : (isDark ? '#9CA3AF' : '#6B7280'),
+      },
     ];
-  }, [offers, orders, products, isDark, t]);
+  }, [offers, orders, products, totalProductsSold, isDark, t]);
 
-  const recentOrders = useMemo(() => [...orders].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5), [orders]);
-  const topProducts = useMemo(() => [...products].sort((a, b) => b.totalStock - a.totalStock).slice(0, 4), [products]);
+  const recentOrders = useMemo(
+    () => [...orders].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5),
+    [orders],
+  );
+  const topProducts = useMemo(
+    () => [...products].sort((a, b) => b.totalStock - a.totalStock).slice(0, 4),
+    [products],
+  );
 
   if (loading) {
     return (
@@ -91,7 +235,9 @@ export default function StoreOverviewScreen() {
                   <CheckCircle2 size={16} color={CustomerColors.success} />
                 ) : null}
               </View>
-              <Text style={styles.storeCategoryText}>{store?.category ? translateCategory(store.category, language) : 'General Store'}</Text>
+              <Text style={styles.storeCategoryText}>
+                {store?.category ? translateCategory(store.category, language) : 'General Store'}
+              </Text>
               {store?.phone ? <Text style={styles.storePhoneText}>{store.phone}</Text> : null}
             </View>
             <TouchableOpacity
@@ -109,54 +255,109 @@ export default function StoreOverviewScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* ── Target Revenue card ── */}
-          <View style={styles.targetCard}>
+          {/* ── Revenue Target Card (Circular Progress Ring Design) ── */}
+          <TouchableOpacity
+            style={styles.targetCard}
+            onPress={() => navigation.navigate('StoreSettings')}
+            activeOpacity={0.85}
+          >
             <View style={styles.targetHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Target size={16} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
                 <Text style={styles.targetTitle}>{t('store.revenueTarget')}</Text>
               </View>
-              {target === 0 && (
-                <TouchableOpacity onPress={() => navigation.navigate('StoreSettings')}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {target === 0 && (
                   <Text style={styles.link}>{t('store.setTarget')}</Text>
-                </TouchableOpacity>
-              )}
+                )}
+                <ChevronRight size={18} color={isDark ? '#94A3B8' : '#64748B'} />
+              </View>
             </View>
-            {target > 0 ? (
-              <>
-                <Text style={styles.targetAmounts}>
-                  ₹{monthDeliveredRevenue.toLocaleString('en-IN')}{' '}
-                  <Text style={styles.targetOf}>of ₹{target.toLocaleString('en-IN')}</Text>
-                </Text>
-                <View style={styles.progressTrack}>
-                  <View style={[styles.progressFill, { width: `${pct}%` }]} />
-                </View>
-                <Text style={styles.targetPct}>{pct}% {t('store.targetAchieved')} ({t('store.thisMonth')})</Text>
-              </>
-            ) : (
-              <Text style={styles.targetEmpty}>{t('store.setMonthlyTargetDesc')}</Text>
-            )}
-          </View>
 
-          <View style={styles.statsGrid}>
-            <View style={styles.statCard}>
-              <TrendingUp size={18} color={isDark ? '#A78BFA' : '#7C3AED'} />
-              <Text style={[styles.statValue, { color: isDark ? '#A78BFA' : '#7C3AED' }]}>{totalProductsSold}</Text>
-              <Text style={styles.statLabel} numberOfLines={1}>{t('store.totalProductsSold')}</Text>
+            <View style={styles.targetBodyRow}>
+              <RevenueTargetRing pct={pct} isDark={isDark} />
+              <View style={styles.targetDetails}>
+                {target > 0 ? (
+                  <>
+                    <Text style={styles.targetSummaryText}>
+                      ₹{monthDeliveredRevenue.toLocaleString('en-IN')} of ₹{target.toLocaleString('en-IN')}
+                    </Text>
+                    <Text style={styles.targetSubLine}>
+                      {t('store.targetAchieved')} ({t('store.thisMonth')})
+                    </Text>
+                    <Text style={styles.targetSubLine}>
+                      {pct >= 100
+                        ? "Target achieved! Great work!"
+                        : pct >= 50
+                          ? "Keep going!\nYou're doing great!"
+                          : 'Keep going!\nAdd offers to grow sales.'}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.targetSummaryText}>
+                      {t('store.setTarget') || 'Set Monthly Target'}
+                    </Text>
+                    <Text style={styles.targetSubLine}>
+                      {t('store.setMonthlyTargetDesc')}
+                    </Text>
+                  </>
+                )}
+              </View>
             </View>
-            {stats.map(s => (
-              <View key={s.label} style={styles.statCard}>
-                <s.icon size={18} color={s.color} />
-                <Text style={[styles.statValue, { color: s.color }]}>{s.value}</Text>
+          </TouchableOpacity>
+
+          {/* ── Row 1: 1. Total Revenue (1.5x), 2. Offer Revenue (1.5x) ── */}
+          <View style={styles.revenueRow}>
+            {revenueStats.map(s => (
+              <View key={s.label} style={styles.wideStatCard}>
+                <s.icon size={20} color={s.color} />
+                <Text style={[styles.wideStatValue, { color: s.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {s.value}
+                </Text>
                 <Text style={styles.statLabel} numberOfLines={1}>{s.label}</Text>
               </View>
             ))}
           </View>
 
+          {/* ── Row 2: 3. Product Sold, 4. Total Products, 5. Active Offers ── */}
+          <View style={styles.statsRow}>
+            {gridStats.slice(0, 3).map(s => (
+              <View key={s.label} style={styles.statCard}>
+                <s.icon size={18} color={s.color} />
+                <Text style={[styles.statValue, { color: s.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {s.value}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>{s.label}</Text>
+              </View>
+            ))}
+          </View>
+
+          {/* ── Row 3: 6. Total Orders, 7. Pending Orders, 8. Low Stock ── */}
+          <View style={[styles.statsRow, { marginBottom: Spacing.lg }]}>
+            {gridStats.slice(3, 6).map(s => (
+              <View key={s.label} style={styles.statCard}>
+                <s.icon size={18} color={s.color} />
+                <Text style={[styles.statValue, { color: s.color }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {s.value}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>{s.label}</Text>
+              </View>
+            ))}
+          </View>
+
+          {/* ── Recent Orders Card ── */}
           <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{t('store.recentOrders')}</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('StoreOwnerOrders')}><Text style={styles.link}>View all</Text></TouchableOpacity>
+            <View style={styles.highlightedSectionHeader}>
+              <View style={styles.highlightedTitleRow}>
+                <View style={styles.sectionIconBadge}>
+                  <ShoppingBag size={14} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
+                </View>
+                <Text style={styles.highlightedSectionTitle}>{t('store.recentOrders')}</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('StoreOwnerOrders')}>
+                <Text style={styles.link}>View all</Text>
+              </TouchableOpacity>
             </View>
             {recentOrders.length === 0 ? (
               <Text style={styles.emptyText}>No orders yet</Text>
@@ -182,10 +383,18 @@ export default function StoreOverviewScreen() {
             )}
           </View>
 
+          {/* ── Product Stock Card ── */}
           <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{t('store.productStock')}</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Products')}><Text style={styles.link}>Manage</Text></TouchableOpacity>
+            <View style={styles.highlightedSectionHeader}>
+              <View style={styles.highlightedTitleRow}>
+                <View style={styles.sectionIconBadge}>
+                  <Package size={14} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
+                </View>
+                <Text style={styles.highlightedSectionTitle}>{t('store.productStock')}</Text>
+              </View>
+              <TouchableOpacity onPress={() => navigation.navigate('Products')}>
+                <Text style={styles.link}>Manage</Text>
+              </TouchableOpacity>
             </View>
             {topProducts.length === 0 ? (
               <Text style={styles.emptyText}>No products yet</Text>
@@ -194,11 +403,17 @@ export default function StoreOverviewScreen() {
                 <View key={p._id} style={styles.listRow}>
                   <Image source={{ uri: resolveImageUrl(p.images?.[0] || p.imageUrl) }} style={styles.productThumb} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.listRowTitle} numberOfLines={1}>{translateProductName(p.title, language)}</Text>
-                    <Text style={styles.listRowSub}>{p.category ? translateCategory(p.category, language) : '—'}</Text>
+                    <Text style={styles.listRowTitle} numberOfLines={1}>
+                      {translateProductName(p.title, language)}
+                    </Text>
+                    <Text style={styles.listRowSub}>
+                      {p.category ? translateCategory(p.category, language) : '—'}
+                    </Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[styles.listRowAmount, p.totalStock < 5 && { color: isDark ? '#FBBF24' : '#D97706' }]}>{p.totalStock} {t('store.left')}</Text>
+                    <Text style={[styles.listRowAmount, p.totalStock < 5 && { color: isDark ? '#FBBF24' : '#D97706' }]}>
+                      {p.totalStock} {t('store.left')}
+                    </Text>
                     <Text style={styles.listRowSub}>₹{p.discountedPrice || p.price}</Text>
                   </View>
                 </View>
@@ -223,8 +438,8 @@ export default function StoreOverviewScreen() {
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
     errorBanner: {
       backgroundColor: isDark ? '#451a03' : '#FFFBEB',
       borderWidth: 1,
@@ -298,26 +513,77 @@ const getStyles = (isDark: boolean) =>
       fontWeight: '600',
       color: isDark ? '#9CA3AF' : '#9CA3AF',
     },
+    // ── Revenue Target Ring Card ──
     targetCard: {
+      backgroundColor: isDark ? '#111827' : CustomerColors.white,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: isDark ? '#1F2937' : CustomerColors.steelBorder,
+      padding: 16,
+      marginBottom: Spacing.md,
+      ...Shadows.card,
+    },
+    targetHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 12,
+    },
+    targetTitle: {
+      fontSize: FontSizes.base,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+    },
+    targetBodyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 18,
+    },
+    targetDetails: {
+      flex: 1,
+      justifyContent: 'center',
+      gap: 3,
+    },
+    targetSummaryText: {
+      fontSize: FontSizes.sm,
+      fontWeight: '800',
+      color: isDark ? '#F8FAFC' : '#0F172A',
+    },
+    targetSubLine: {
+      fontSize: 12,
+      fontWeight: '500',
+      color: isDark ? '#94A3B8' : '#64748B',
+      lineHeight: 17,
+    },
+    // ── Stat Cards: Row 1 (2 x 1.5 space) + Row 2 & 3 (3 x 1 space) ──
+    revenueRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+      marginBottom: Spacing.sm,
+    },
+    wideStatCard: {
+      flex: 1,
+      minHeight: 96,
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
       borderRadius: BorderRadius.md,
       borderWidth: 1,
       borderColor: isDark ? '#374151' : CustomerColors.steelBorder,
       padding: Spacing.md,
-      marginBottom: Spacing.lg,
+      justifyContent: 'space-between',
       ...Shadows.card,
     },
-    targetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xs },
-    targetTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: isDark ? '#FFFFFF' : CustomerColors.black },
-    targetAmounts: { fontSize: FontSizes.md, fontWeight: '800', color: isDark ? '#2DD4BF' : CustomerColors.teal700, marginTop: Spacing.xs },
-    targetOf: { fontSize: FontSizes.xs, fontWeight: '600', color: isDark ? '#9CA3AF' : CustomerColors.textSecondary },
-    progressTrack: { height: 8, borderRadius: 4, backgroundColor: isDark ? '#1F2937' : '#F5F5F5', marginTop: Spacing.sm, overflow: 'hidden' },
-    progressFill: { height: '100%', borderRadius: 4, backgroundColor: isDark ? '#2DD4BF' : CustomerColors.teal600 },
-    targetPct: { fontSize: FontSizes.xs, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, marginTop: 6 },
-    targetEmpty: { fontSize: FontSizes.xs, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, marginTop: Spacing.xs },
-    statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.lg },
+    wideStatValue: {
+      fontSize: FontSizes.lg,
+      fontWeight: '800',
+      marginTop: 6,
+    },
+    statsRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+      marginBottom: Spacing.sm,
+    },
     statCard: {
-      width: '31%',
+      flex: 1,
       minHeight: 92,
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
       borderRadius: BorderRadius.md,
@@ -328,23 +594,44 @@ const getStyles = (isDark: boolean) =>
     },
     statValue: { fontSize: FontSizes.md, fontWeight: '800', marginTop: 4 },
     statLabel: { fontSize: 10, color: isDark ? '#FFFFFF' : CustomerColors.textSecondary, marginTop: 2 },
+    // ── Highlighted Recent Orders & Product Stock Cards ──
     section: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,
-      borderRadius: BorderRadius.md,
+      borderRadius: BorderRadius.lg,
       borderWidth: 1,
       borderColor: isDark ? '#374151' : CustomerColors.steelBorder,
       marginBottom: Spacing.md,
       overflow: 'hidden',
+      ...Shadows.card,
     },
-    sectionHeader: {
+    highlightedSectionHeader: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      padding: Spacing.md,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: 12,
+      backgroundColor: isDark ? 'rgba(15, 163, 177, 0.14)' : '#EFF9FA',
       borderBottomWidth: 1,
-      borderBottomColor: isDark ? '#1F2937' : '#F5F5F5',
+      borderBottomColor: isDark ? '#115E59' : '#BCE3E7',
     },
-    sectionTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: isDark ? '#FFFFFF' : CustomerColors.black },
+    highlightedTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    sectionIconBadge: {
+      width: 26,
+      height: 26,
+      borderRadius: 8,
+      backgroundColor: isDark ? 'rgba(45, 212, 191, 0.18)' : CustomerColors.mint,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    highlightedSectionTitle: {
+      fontSize: FontSizes.base,
+      fontWeight: '800',
+      color: isDark ? '#5EEAD4' : CustomerColors.teal700,
+    },
     link: { fontSize: FontSizes.xs, color: isDark ? '#2DD4BF' : CustomerColors.teal600, fontWeight: '700' },
     emptyText: { textAlign: 'center', color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, fontSize: FontSizes.sm, padding: Spacing.lg },
     listRow: {

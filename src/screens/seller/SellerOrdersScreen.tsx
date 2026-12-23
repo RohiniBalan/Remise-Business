@@ -295,7 +295,7 @@ export default function SellerOrdersScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   topActionRow: {
     flexDirection: 'row',
     alignItems: 'center',

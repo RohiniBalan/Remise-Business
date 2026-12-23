@@ -17,6 +17,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/t
 import { requestCameraPermission } from '../../utils/permissions';
 import { useTheme } from '../../context/ThemeContext';
 import { resolveImageUrl } from '../../utils/imageUrl';
+import { useHiddenCategories, filterVisibleCategories } from '../../utils/hiddenCategories';
 
 type Row = {
   id: string; title: string; category: string; subcategory?: string; price: string; discountedPrice: string;
@@ -73,11 +74,12 @@ export default function SellerBulkScanUploadScreen() {
   const [customSubs, setCustomSubs] = useState<Record<string, string>>({});
   const [validationErrors, setValidationErrors] = useState<string[] | null>(null);
 
+  const hiddenCats = useHiddenCategories();
   const categoryOptions = useMemo(() => {
     const predefined = getCategories();
     const dynamic = (categories || []).map((c: any) => c.name).filter(Boolean);
-    return Array.from(new Set([...predefined, ...dynamic]));
-  }, [categories]);
+    return filterVisibleCategories(Array.from(new Set([...predefined, ...dynamic])), hiddenCats);
+  }, [categories, hiddenCats]);
 
   const reset = () => {
     setAsset(null); setStep('idle'); setErrMsg(''); setRows([]); setInitialExtractedRows([]); setFailedItems([]);
@@ -627,7 +629,7 @@ export default function SellerBulkScanUploadScreen() {
 }
 
 const getStyles = (isDark: boolean) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+  container: { flex: 1, backgroundColor: 'transparent' },
   dropZone: {
     minHeight: 160,
     borderRadius: BorderRadius.lg,

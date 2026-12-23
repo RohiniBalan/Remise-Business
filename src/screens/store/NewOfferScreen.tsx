@@ -42,6 +42,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { mergeCategories } from '../../utils/storeCategories';
 import { useTranslation, translateCategory } from '../../i18n';
 import { requestLocationPermission, getCurrentCoordinates } from '../../utils/permissions';
+import { useHiddenCategories, getHiddenCategories, filterVisibleCategories, setHiddenCategories } from '../../utils/hiddenCategories';
 
 const DEFAULT_CATEGORIES = [
   'General',
@@ -88,7 +89,7 @@ export default function NewOfferScreen() {
   const [form, setForm] = useState({
     title: editingOffer?.title || '',
     description: editingOffer?.description || '',
-    category: editingOffer?.category || 'Groceries',
+    category: editingOffer?.category || '',
     originalPrice: editingOffer?.originalPrice !== undefined ? String(editingOffer.originalPrice) : '',
     offerPrice: editingOffer?.offerPrice !== undefined ? String(editingOffer.offerPrice) : '',
     validUntil: editingOffer?.validUntil ? new Date(editingOffer.validUntil).toISOString().slice(0, 16) : '',
@@ -96,14 +97,12 @@ export default function NewOfferScreen() {
   const set = (k: keyof typeof form, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   // Date / Time picker state
-  const [selectedDate, setSelectedDate] = useState<Date>(() => {
+  const [selectedDate, setSelectedDate] = useState<Date | null>(() => {
     if (editingOffer?.validUntil) {
-      return new Date(editingOffer.validUntil);
+      const d = new Date(editingOffer.validUntil);
+      return isNaN(d.getTime()) ? null : d;
     }
-    const d = new Date();
-    d.setDate(d.getDate() + 7);
-    d.setHours(23, 59, 0, 0);
-    return d;
+    return null;
   });
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
@@ -121,10 +120,16 @@ export default function NewOfferScreen() {
   const targetCustomerId = route.params?.targetCustomerId || route.params?.customerId || editingOffer?.targetCustomerId;
   const targetCustomerName = route.params?.targetCustomerName || route.params?.customerName || editingOffer?.targetCustomerName;
 
-  // Category options merged with store's categories
+  // Category options merged with store's categories (only ticked categories)
+  const hiddenCats = useHiddenCategories();
   const categoryOptions = useMemo(() => {
-    return mergeCategories(categories || []);
-  }, [categories]);
+    return filterVisibleCategories(
+      mergeCategories(categories || []),
+      hiddenCats,
+      c => c.name,
+      editingOffer?.category ? [editingOffer.category] : [],
+    );
+  }, [categories, hiddenCats, editingOffer?.category]);
 
   const applyStoreCoords = (s: any) => {
     if (!s) return;
@@ -154,18 +159,23 @@ export default function NewOfferScreen() {
   }, [isEditing, navigation]);
 
   useEffect(() => {
-    // Initialise validUntil string
-    const isoString = selectedDate.toISOString().slice(0, 16);
-    set('validUntil', isoString);
-
     if (contextStore) {
       setStore(contextStore);
+      const currentHidden = getHiddenCategories();
+      if (
+        currentHidden.length === 0 &&
+        !currentHidden.enabled &&
+        (contextStore?.hiddenCategories?.length || contextStore?.enabledCategories?.length)
+      ) {
+        setHiddenCategories(contextStore?.hiddenCategories, contextStore?.enabledCategories);
+      }
       applyStoreCoords(contextStore);
     } else {
       storeApi.getMyStore().then(res => {
         const s = res.data.data;
         if (s) {
           setStore(s);
+          setHiddenCategories(s?.hiddenCategories, s?.enabledCategories);
           applyStoreCoords(s);
         }
       }).catch(() => navigation.replace('StoreRegister'));
@@ -215,7 +225,10 @@ export default function NewOfferScreen() {
   const handleDateChange = (event: any, date?: Date) => {
     setShowDatePicker(false);
     if (event.type === 'set' && date) {
-      const updated = new Date(selectedDate);
+      const updated = selectedDate ? new Date(selectedDate) : new Date();
+      if (!selectedDate) {
+        updated.setHours(23, 59, 0, 0);
+      }
       updated.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
       setSelectedDate(updated);
       set('validUntil', updated.toISOString().slice(0, 16));
@@ -226,7 +239,7 @@ export default function NewOfferScreen() {
   const handleTimeChange = (event: any, time?: Date) => {
     setShowTimePicker(false);
     if (event.type === 'set' && time) {
-      const updated = new Date(selectedDate);
+      const updated = selectedDate ? new Date(selectedDate) : new Date();
       updated.setHours(time.getHours(), time.getMinutes(), 0, 0);
       setSelectedDate(updated);
       set('validUntil', updated.toISOString().slice(0, 16));
@@ -252,6 +265,14 @@ export default function NewOfferScreen() {
     }
     if (!form.title || !form.originalPrice || !form.offerPrice) {
       setError('Title, Original Price, and Offer Price are required.');
+      return;
+    }
+    if (!form.category) {
+      setError('Please select a category.');
+      return;
+    }
+    if (!selectedDate || isNaN(selectedDate.getTime())) {
+      setError('Please select a Valid Until date.');
       return;
     }
     if (Number(form.offerPrice) >= Number(form.originalPrice)) {
@@ -304,9 +325,7 @@ export default function NewOfferScreen() {
       fd.append('storeName', String(currentStore.name || currentStore.storeName || 'Store'));
       fd.append('latitude', String(lat));
       fd.append('longitude', String(lng));
-      const finalIso = (selectedDate instanceof Date && !isNaN(selectedDate.getTime()))
-        ? selectedDate.toISOString()
-        : new Date(form.validUntil || Date.now()).toISOString();
+      const finalIso = selectedDate.toISOString();
       fd.append('validUntil', finalIso);
 
       Object.entries(form).forEach(([k, v]) => {
@@ -460,8 +479,8 @@ export default function NewOfferScreen() {
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
             <Calendar size={18} color={isDark ? '#FFFFFF' : '#000000'} />
-            <Text style={styles.selectValue}>
-              {formatDisplayDate(selectedDate)}
+            <Text style={selectedDate ? styles.selectValue : styles.selectPlaceholder}>
+              {selectedDate ? formatDisplayDate(selectedDate) : 'Select date & time'}
             </Text>
           </View>
           <Clock size={16} color={isDark ? '#FFFFFF' : '#000000'} />
@@ -470,7 +489,7 @@ export default function NewOfferScreen() {
 
       {showDatePicker && (
         <DateTimePicker
-          value={selectedDate}
+          value={selectedDate || new Date()}
           mode="date"
           display="default"
           minimumDate={new Date()}
@@ -480,7 +499,7 @@ export default function NewOfferScreen() {
 
       {showTimePicker && (
         <DateTimePicker
-          value={selectedDate}
+          value={selectedDate || new Date()}
           mode="time"
           display="default"
           onChange={handleTimeChange}
@@ -528,13 +547,23 @@ export default function NewOfferScreen() {
         </View>
       </View>
 
-      <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={loading} activeOpacity={0.85}>
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.submitBtnText}>{isEditing ? (t('store.updateOfferBtn') || 'Update Offer') : (t('store.publishOfferBtn') || 'Publish Offer')}</Text>
-        )}
-      </TouchableOpacity>
+      <View style={styles.actionBtnRow}>
+        <TouchableOpacity
+          style={styles.cancelBtn}
+          onPress={() => navigation.goBack()}
+          disabled={loading}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.cancelBtnText}>{t('common.cancel') || 'Cancel'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={loading} activeOpacity={0.85}>
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.submitBtnText}>{isEditing ? (t('store.updateOfferBtn') || 'Update Offer') : (t('store.publishOfferBtn') || 'Publish Offer')}</Text>
+          )}
+        </TouchableOpacity>
+      </View>
 
       <Modal visible={categoryModalOpen} transparent animationType="slide" onRequestClose={() => setCategoryModalOpen(false)}>
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setCategoryModalOpen(false)}>
@@ -617,12 +646,12 @@ function Field({
 
 const getStyles = (isDark: boolean) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg },
+    container: { flex: 1, backgroundColor: 'transparent' },
     center: {
       flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+      backgroundColor: 'transparent',
       gap: Spacing.sm,
     },
     loadingText: { color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, fontSize: FontSizes.sm },
@@ -712,12 +741,29 @@ const getStyles = (isDark: boolean) =>
       marginBottom: Spacing.md,
     },
     sourceBadgeText: { fontSize: 10, color: isDark ? '#9CA3AF' : CustomerColors.textSecondary, fontWeight: '600' },
+    actionBtnRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+      marginTop: Spacing.lg,
+    },
+    cancelBtn: {
+      flex: 1,
+      backgroundColor: isDark ? '#1F2937' : '#F1F5F9',
+      borderWidth: 1,
+      borderColor: isDark ? '#374151' : '#CBD5E1',
+      paddingVertical: Spacing.md,
+      borderRadius: BorderRadius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelBtnText: { color: isDark ? '#E2E8F0' : '#334155', fontWeight: '700', fontSize: FontSizes.base },
     submitBtn: {
+      flex: 1,
       backgroundColor: CustomerColors.primary,
       paddingVertical: Spacing.md,
       borderRadius: BorderRadius.md,
       alignItems: 'center',
-      marginTop: Spacing.lg,
+      justifyContent: 'center',
     },
     submitBtnText: { color: '#fff', fontWeight: '800', fontSize: FontSizes.base },
     privateBanner: {

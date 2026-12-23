@@ -6,6 +6,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../../styles/t
 import { AVAILABILITY_OPTIONS, STOCK_UNIT_OPTIONS, ProductFormFields } from '../../utils/productForm';
 import { mergeCategories } from '../../utils/storeCategories';
 import { getSubcategories } from '../../utils/categoryAttributes';
+import { useHiddenCategories, filterVisibleCategories } from '../../utils/hiddenCategories';
 
 export default function ProductFieldsForm({
   form, set, categories,
@@ -17,9 +18,12 @@ export default function ProductFieldsForm({
   const { isDark } = useTheme();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
 
+  const hiddenCats = useHiddenCategories();
   const categoryOptions = useMemo(
-    () => mergeCategories(categories || []).map(c => ({ key: c.name, label: c.name })),
-    [categories],
+    () =>
+      filterVisibleCategories(mergeCategories(categories || []), hiddenCats, c => c.name, [form.category])
+        .map(c => ({ key: c.name, label: c.name })),
+    [categories, hiddenCats, form.category],
   );
 
   const baseSubcategories = useMemo(

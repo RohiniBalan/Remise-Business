@@ -10,7 +10,6 @@ import {
   User as UserIcon,
   Home,
   Store,
-  SlidersHorizontal,
   LogOut,
   CheckCircle,
   AlertCircle,
@@ -20,12 +19,14 @@ import {
   Tag,
   Users,
   Globe,
+  TrendingUp,
 } from 'lucide-react-native';
 import LanguageSelectorModal from '../components/common/LanguageSelectorModal';
 import { useTranslation } from '../i18n';
 import {
   View,
   Text,
+  Image,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -34,15 +35,28 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import RemiseLoading from '../components/common/RemiseLoading';
+import { resolveImageUrl } from '../utils/imageUrl';
+import { BusinessTabBarItem } from '../components/navigation/BusinessBottomTabBar';
+import MerchantBottomTabBar, { MerchantStackTabBar } from '../components/navigation/MerchantTabBar';
+
+// Categories, Customers and Settings are collapsed into the bar's "More"
+// sheet for Wholesaler/Home Business — there are too many tab destinations
+// (8) to show one icon each without the row getting cramped and the labels
+// unreadably small. Every item keeps its own route; this only changes which
+// ones get a dedicated bar icon vs. live in the "More" sheet.
+const MERCHANT_OVERFLOW_KEYS = ['HomeBusinessCategories', 'HomeBusinessCustomers', 'HomeBusinessSettings'];
+import BusinessHeaderBrand from '../components/navigation/BusinessHeaderBrand';
+import { BusinessBackgroundLayout } from '../components/navigation/BusinessAmbientBackground';
 import {
   SellerDashboardProvider,
   useSellerDashboard,
 } from '../context/SellerDashboardContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import SellerOverviewScreen from '../screens/seller/SellerOverviewScreen';
-import SellerCategoriesScreen from '../screens/seller/SellerCategoriesScreen';
-import SellerProductsScreen from '../screens/seller/SellerProductsScreen';
+import MerchantOverviewScreen from '../screens/seller/MerchantOverviewScreen';
+import MerchantAnalyticsScreen from '../screens/seller/MerchantAnalyticsScreen';
+import MerchantCategoriesScreen from '../screens/seller/MerchantCategoriesScreen';
+import MerchantProductsScreen from '../screens/seller/MerchantProductsScreen';
 import StoreOffersScreen from '../screens/store/StoreOffersScreen';
 import StoreCustomersScreen from '../screens/store/StoreCustomersScreen';
 import NewOfferScreen from '../screens/store/NewOfferScreen';
@@ -67,6 +81,7 @@ import { CustomerColors, Spacing, FontSizes, BorderRadius } from '../styles/them
 
 export type HomeBusinessTabParamList = {
   HomeBusinessOverview: undefined;
+  HomeBusinessAnalytics: undefined;
   HomeBusinessCategories: undefined;
   HomeBusinessProducts: undefined;
   HomeBusinessOffers: undefined;
@@ -117,29 +132,14 @@ export type HomeBusinessStackParamList = {
 const Tab = createBottomTabNavigator<HomeBusinessTabParamList>();
 const Stack = createNativeStackNavigator<HomeBusinessStackParamList>();
 
-function HomeBusinessHeaderTitle({ children }: { children?: string }) {
-  const { store } = useSellerDashboard();
-  const { isDark } = useTheme();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  return (
-    <View style={styles.headerTitleWrap}>
-      <View style={styles.headerNameRow}>
-        <Home size={14} color={isDark ? '#2DD4BF' : CustomerColors.teal700} />
-        <Text style={styles.headerStoreName} numberOfLines={1}>
-          {store?.name || 'Home Business'}
-        </Text>
-        <View style={styles.roleBadge}>
-          <Text style={styles.roleBadgeText}>Home Business</Text>
-        </View>
-      </View>
-      <Text style={styles.headerTabTitle}>{children}</Text>
-    </View>
-  );
+function HomeBusinessHeaderTitle(_props: { children?: string }) {
+  return <BusinessHeaderBrand />;
 }
 
 function HomeBusinessUserMenu() {
   const navigation = useNavigation<any>();
   const { user, logout } = useAuth();
+  const { store } = useSellerDashboard();
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
@@ -147,6 +147,7 @@ function HomeBusinessUserMenu() {
 
   const displayName = user?.fullname || user?.name || t('common.roleHomeBusiness') || 'Home Business Owner';
   const isVerified = user?.isEmailVerified !== false;
+  const storeLogo = store?.logo ? resolveImageUrl(store.logo) : null;
 
   const close = () => setOpen(false);
   const go = (screen: string, params?: any) => {
@@ -161,7 +162,11 @@ function HomeBusinessUserMenu() {
   return (
     <>
       <TouchableOpacity style={styles.headerIconBtn} onPress={() => setOpen(true)}>
-        <UserIcon size={18} color={CustomerColors.primary} />
+        {storeLogo ? (
+          <Image source={{ uri: storeLogo }} style={styles.headerStoreLogo} />
+        ) : (
+          <UserIcon size={18} color={CustomerColors.primary} />
+        )}
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
@@ -214,8 +219,6 @@ function HomeBusinessUserMenu() {
                 <Text style={styles.menuItemText}>{t('store.deliveriesTab') || 'Deliveries Log'}</Text>
               </TouchableOpacity>
 
-              <View style={styles.menuDivider} />
-
               <TouchableOpacity
                 style={styles.menuItem}
                 onPress={() => go('AccountSettings', { initialTab: 'account' })}
@@ -223,15 +226,6 @@ function HomeBusinessUserMenu() {
                 <SettingsIcon size={15} color="#9CA3AF" />
                 <Text style={styles.menuItemText}>{t('settings.settingsTitle') || 'Settings'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => go('AccountSettings', { initialTab: 'preferences' })}
-              >
-                <SlidersHorizontal size={15} color="#9CA3AF" />
-                <Text style={styles.menuItemText}>{t('settings.preferencesTab') || 'Preferences'}</Text>
-              </TouchableOpacity>
-
-              <View style={styles.menuDivider} />
 
               <TouchableOpacity style={styles.menuItem} onPress={handleSignOut}>
                 <LogOut size={15} color="#FF0000" />
@@ -280,13 +274,40 @@ function HomeBusinessHeaderRight() {
   );
 }
 
-function HomeBusinessTabs() {
+function HomeBusinessTabs({ onActiveTabChange }: { onActiveTabChange?: (name: keyof HomeBusinessTabParamList) => void }) {
   const { newOrderCount } = useSellerDashboard();
   const { isDark } = useTheme();
   const { t } = useTranslation();
+  const rawAnalyticsLabel = t('admin.analytics') || 'Analytics';
+  const analyticsLabel = rawAnalyticsLabel.charAt(0).toUpperCase() + rawAnalyticsLabel.slice(1);
   return (
+    <BusinessBackgroundLayout isDark={isDark}>
     <Tab.Navigator
+      tabBar={props => (
+        <MerchantBottomTabBar
+          {...props}
+          overflowKeys={MERCHANT_OVERFLOW_KEYS}
+          moreLabel={t('common.more') || 'More'}
+          extraItems={[
+            {
+              key: 'StoreDeliveries',
+              label: t('store.deliveriesTab') || 'Deliveries',
+              isFocused: false,
+              onPress: () => props.navigation.navigate('StoreDeliveries'),
+              renderIcon: ({ color, size }) => <Truck color={color} size={size} />,
+            },
+          ]}
+        />
+      )}
+      screenListeners={{
+        state: e => {
+          const st = (e.data as any)?.state;
+          const activeRouteName = st?.routes?.[st?.index]?.name as keyof HomeBusinessTabParamList | undefined;
+          if (activeRouteName && onActiveTabChange) onActiveTabChange(activeRouteName);
+        },
+      }}
       screenOptions={{
+        sceneStyle: { backgroundColor: 'transparent' },
         headerShown: true,
         headerTitle: props => <HomeBusinessHeaderTitle {...props} />,
         headerRight: () => <HomeBusinessHeaderRight />,
@@ -299,15 +320,23 @@ function HomeBusinessTabs() {
     >
       <Tab.Screen
         name="HomeBusinessOverview"
-        component={SellerOverviewScreen}
+        component={MerchantOverviewScreen}
         options={{
           title: t('store.overview'),
           tabBarIcon: ({ color, size }) => <BarChart2 color={color} size={size} />,
         }}
       />
       <Tab.Screen
+        name="HomeBusinessAnalytics"
+        component={MerchantAnalyticsScreen}
+        options={{
+          title: analyticsLabel,
+          tabBarIcon: ({ color, size }) => <TrendingUp color={color} size={size} />,
+        }}
+      />
+      <Tab.Screen
         name="HomeBusinessCategories"
-        component={SellerCategoriesScreen}
+        component={MerchantCategoriesScreen}
         options={{
           title: t('store.categoriesTab'),
           tabBarIcon: ({ color, size }) => <Layers color={color} size={size} />,
@@ -315,7 +344,7 @@ function HomeBusinessTabs() {
       />
       <Tab.Screen
         name="HomeBusinessProducts"
-        component={SellerProductsScreen}
+        component={MerchantProductsScreen}
         options={{
           title: t('store.productsTab'),
           tabBarIcon: ({ color, size }) => <Package color={color} size={size} />,
@@ -341,7 +370,7 @@ function HomeBusinessTabs() {
         name="HomeBusinessOrders"
         component={SellerOrdersScreen}
         options={{
-          title: t('store.incomingOrders'),
+          title: t('store.ordersTab'),
           tabBarIcon: ({ color, size }) => <ShoppingBag color={color} size={size} />,
           tabBarBadge: newOrderCount > 0 ? newOrderCount : undefined,
           tabBarBadgeStyle: { backgroundColor: '#FF0000' },
@@ -356,6 +385,7 @@ function HomeBusinessTabs() {
         }}
       />
     </Tab.Navigator>
+    </BusinessBackgroundLayout>
   );
 }
 
@@ -399,104 +429,220 @@ function HomeBusinessDashboardGate({ children }: { children: React.ReactNode }) 
   return <>{children}</>;
 }
 
+function HomeBusinessStackBar({
+  activeTab,
+  navigation,
+}: {
+  activeTab: keyof HomeBusinessTabParamList;
+  navigation: any;
+}) {
+  const { newOrderCount } = useSellerDashboard();
+  const { t } = useTranslation();
+
+  const items: BusinessTabBarItem[] = [
+    {
+      key: 'HomeBusinessOverview',
+      label: t('store.overview'),
+      isFocused: activeTab === 'HomeBusinessOverview',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessOverview' }),
+      renderIcon: ({ color, size }) => <BarChart2 color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessAnalytics',
+      label: (() => {
+        const raw = t('admin.analytics') || 'Analytics';
+        return raw.charAt(0).toUpperCase() + raw.slice(1);
+      })(),
+      isFocused: activeTab === 'HomeBusinessAnalytics',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessAnalytics' }),
+      renderIcon: ({ color, size }) => <TrendingUp color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessCategories',
+      label: t('store.categoriesTab'),
+      isFocused: activeTab === 'HomeBusinessCategories',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessCategories' }),
+      renderIcon: ({ color, size }) => <Layers color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessProducts',
+      label: t('store.productsTab'),
+      isFocused: activeTab === 'HomeBusinessProducts',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessProducts' }),
+      renderIcon: ({ color, size }) => <Package color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessOffers',
+      label: t('store.offersTab'),
+      isFocused: activeTab === 'HomeBusinessOffers',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessOffers' }),
+      renderIcon: ({ color, size }) => <Tag color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessCustomers',
+      label: t('store.customersTab'),
+      isFocused: activeTab === 'HomeBusinessCustomers',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessCustomers' }),
+      renderIcon: ({ color, size }) => <Users color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessOrders',
+      label: t('store.ordersTab'),
+      isFocused: activeTab === 'HomeBusinessOrders',
+      badge: newOrderCount > 0 ? newOrderCount : undefined,
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessOrders' }),
+      renderIcon: ({ color, size }) => <ShoppingBag color={color} size={size} />,
+    },
+    {
+      key: 'HomeBusinessSettings',
+      label: t('store.settingsTab'),
+      isFocused: activeTab === 'HomeBusinessSettings',
+      onPress: () => navigation.navigate('HomeBusinessTabs', { screen: 'HomeBusinessSettings' }),
+      renderIcon: ({ color, size }) => <SettingsIcon color={color} size={size} />,
+    },
+  ];
+
+  return (
+    <MerchantStackTabBar
+      items={items}
+      overflowKeys={MERCHANT_OVERFLOW_KEYS}
+      moreLabel={t('common.more') || 'More'}
+      extraItems={[
+        {
+          key: 'StoreDeliveries',
+          label: t('store.deliveriesTab') || 'Deliveries',
+          isFocused: false,
+          onPress: () => navigation.navigate('StoreDeliveries'),
+          renderIcon: ({ color, size }) => <Truck color={color} size={size} />,
+        },
+      ]}
+    />
+  );
+}
+
 export default function HomeBusinessNavigator() {
   const { isDark } = useTheme();
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<keyof HomeBusinessTabParamList>('HomeBusinessOverview');
+
+  const stackHeaderOptions = {
+    headerShown: true,
+    headerBackVisible: false,
+    headerLeft: () => null,
+    headerTitle: () => <BusinessHeaderBrand />,
+    headerRight: () => <HomeBusinessHeaderRight />,
+    headerStyle: { backgroundColor: isDark ? '#111827' : '#FFFFFF' },
+    headerTintColor: isDark ? '#F9FAFB' : '#111827',
+  };
+
   return (
     <SellerDashboardProvider>
       <HomeBusinessDashboardGate>
         <Stack.Navigator
+          screenLayout={({ children, route, navigation }) =>
+            route.name === 'HomeBusinessTabs' ? (
+              children
+            ) : (
+              <BusinessBackgroundLayout isDark={isDark}>
+                <View style={{ flex: 1 }}>{children}</View>
+                <HomeBusinessStackBar activeTab={activeTab} navigation={navigation} />
+              </BusinessBackgroundLayout>
+            )
+          }
           screenOptions={{
             headerShown: false,
+            contentStyle: { backgroundColor: 'transparent' },
             headerStyle: { backgroundColor: isDark ? '#111827' : '#FFFFFF' },
             headerTintColor: isDark ? '#F9FAFB' : '#111827',
           }}
         >
-          <Stack.Screen name="HomeBusinessTabs" component={HomeBusinessTabs} />
+          <Stack.Screen name="HomeBusinessTabs">
+            {() => <HomeBusinessTabs onActiveTabChange={setActiveTab} />}
+          </Stack.Screen>
           <Stack.Screen
             name="NewOffer"
             component={NewOfferScreen}
-            options={{ headerShown: true, title: 'Create Offer' }}
+            options={{ ...stackHeaderOptions, title: 'Create Offer' }}
           />
           <Stack.Screen
             name="SellerCategories"
-            component={SellerCategoriesScreen}
-            options={{ headerShown: true, title: 'Artisan Categories' }}
+            component={MerchantCategoriesScreen}
+            options={{ ...stackHeaderOptions, title: 'Artisan Categories' }}
           />
           <Stack.Screen
             name="SellerProductForm"
             component={SellerProductFormScreen}
-            options={{ headerShown: true, title: 'Artisan Product' }}
+            options={{ ...stackHeaderOptions, title: 'Artisan Product' }}
           />
           <Stack.Screen
             name="SellerManageBrands"
             component={SellerManageBrandsScreen}
-            options={{ headerShown: true, title: 'Manage Product Lines' }}
+            options={{ ...stackHeaderOptions, title: 'Manage Product Lines' }}
           />
           <Stack.Screen
             name="SellerScanUpload"
             component={SellerScanUploadScreen}
-            options={{ headerShown: true, title: 'Scan Paper & Add Product' }}
+            options={{ ...stackHeaderOptions, title: 'Scan Paper & Add Product' }}
           />
           <Stack.Screen
             name="SellerBulkScanUpload"
             component={SellerBulkScanUploadScreen}
-            options={{ headerShown: true, title: 'Scan Product List' }}
+            options={{ ...stackHeaderOptions, title: 'Scan Product List' }}
           />
           <Stack.Screen
             name="Profile"
             component={ProfileScreen}
-            options={{ headerShown: true, title: t('common.myProfile') || 'Profile' }}
+            options={{ ...stackHeaderOptions, title: t('common.myProfile') || 'Profile' }}
           />
           <Stack.Screen
             name="Orders"
             component={OrdersScreen}
-            options={{ headerShown: true, title: t('common.myOrders') || 'My Orders' }}
+            options={{ ...stackHeaderOptions, title: t('common.myOrders') || 'My Orders' }}
           />
           <Stack.Screen
             name="OrderDetail"
             component={OrderDetailScreen}
-            options={{ headerShown: false }}
+            options={{ ...stackHeaderOptions }}
           />
           <Stack.Screen
             name="OrderTracking"
             component={OrderTrackingScreen}
-            options={{ headerShown: true, title: t('order.trackOrder') || 'Track Order' }}
+            options={{ ...stackHeaderOptions, title: t('order.trackOrder') || 'Track Order' }}
           />
           <Stack.Screen
             name="Settings"
             component={AccountSettingsScreen}
-            options={{ headerShown: true, title: t('settings.settingsTitle') || 'Settings' }}
+            options={{ ...stackHeaderOptions, title: t('settings.settingsTitle') || 'Settings' }}
           />
           <Stack.Screen
             name="Wishlist"
             component={WishlistScreen}
-            options={{ headerShown: true, title: t('common.myWishlist') || 'My Wishlist' }}
+            options={{ ...stackHeaderOptions, title: t('common.myWishlist') || 'My Wishlist' }}
           />
           <Stack.Screen
             name="Notifications"
             component={NotificationScreen}
-            options={{ headerShown: true, title: t('notifications.notificationsTitle') || 'Notifications' }}
+            options={{ ...stackHeaderOptions, title: t('notifications.notificationsTitle') || 'Notifications' }}
           />
           <Stack.Screen
             name="AccountSettings"
             component={AccountSettingsScreen}
-            options={{ headerShown: true, title: t('settings.settingsTitle') || 'Settings' }}
+            options={{ ...stackHeaderOptions, title: t('settings.settingsTitle') || 'Settings' }}
           />
           <Stack.Screen
             name="StoreDeliveries"
             component={StoreDeliveriesScreen}
-            options={{ headerShown: true, title: 'Deliveries Log' }}
+            options={{ ...stackHeaderOptions, title: 'Deliveries Log' }}
           />
           <Stack.Screen
             name="StoreOrderTracking"
             component={StoreOrderTrackingScreen}
-            options={{ headerShown: true, title: 'Live Order Tracking' }}
+            options={{ ...stackHeaderOptions, title: 'Live Order Tracking' }}
           />
           <Stack.Screen
             name="ProductDetail"
             component={ProductDetailScreen}
-            options={{ headerShown: false }}
+            options={{ ...stackHeaderOptions }}
           />
         </Stack.Navigator>
       </HomeBusinessDashboardGate>
@@ -583,30 +729,46 @@ const getStyles = (isDark: boolean) => StyleSheet.create({
   },
   headerIconRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 2,
     marginRight: 8,
     alignItems: 'center',
   },
   headerIconBtn: {
     width: 32,
     height: 32,
-    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
+  },
+  headerStoreLogo: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.15)' : CustomerColors.steelBorder,
   },
   headerIconBadge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
+    top: 1,
+    right: 1,
     backgroundColor: CustomerColors.primary,
     borderRadius: 8,
-    minWidth: 14,
-    height: 14,
+    minWidth: 16,
+    height: 16,
+    borderWidth: 1.5,
+    borderColor: isDark ? '#111827' : '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
   },
-  headerIconBadgeText: { color: '#fff', fontSize: 8, fontWeight: '800' },
+  headerIconBadgeText: {
+    color: '#fff',
+    fontSize: 9,
+    lineHeight: 11,
+    fontWeight: '800',
+    includeFontPadding: false,
+    textAlign: 'center',
+  },
   menuBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',

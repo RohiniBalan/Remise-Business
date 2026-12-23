@@ -61,10 +61,27 @@ export const authApi = {
   changePassword: (currentPassword: string, newPassword: string) =>
     gatewayClient.post('/api/auth/change-password', { currentPassword, newPassword }),
 
+  getProfile: () =>
+    gatewayClient.get('/api/auth/profile'),
+
   updateProfile: (payload: Record<string, unknown>) =>
     gatewayClient.put('/api/auth/profile', payload),
 
   logoutAll: () => gatewayClient.post('/api/auth/logout-all'),
+
+  // Change mobile number + email together (OTP-verified, all roles)
+  requestContactChange: (newMobile: string, newEmail: string) =>
+    gatewayClient.post('/api/auth/contact-change/request', { newMobile, newEmail }),
+  resendContactChangeOtp: (channel: 'email' | 'mobile') =>
+    gatewayClient.post('/api/auth/contact-change/resend', { channel }),
+  // newPassword is required only for Google-only accounts (requiresPassword).
+  verifyContactChange: (emailOtp: string, mobileOtp: string, newPassword?: string) =>
+    gatewayClient.post('/api/auth/contact-change/verify', {
+      emailOtp,
+      mobileOtp,
+      ...(newPassword ? { newPassword } : {}),
+    }),
+  cancelContactChange: () => gatewayClient.post('/api/auth/contact-change/cancel'),
 
   // Full-page redirect target on web; on mobile this is the URL loaded
   // inside the GoogleAuthWebViewScreen (see plan's Google OAuth section).

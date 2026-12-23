@@ -66,3 +66,60 @@ export function usePlatformFee(subtotal: number = 0): number {
 
   return fee;
 }
+
+export interface CommissionConfigState {
+  loading: boolean;
+  error: boolean;
+  enabled: boolean;
+  type: 'fixed' | 'percentage' | null;
+  value: number | null;
+}
+
+async function loadCommissionConfig(): Promise<{ enabled: boolean; type: 'fixed' | 'percentage'; value: number }> {
+  const now = Date.now();
+  if (cachedConfig && now - lastFetchTime < CACHE_TTL_MS) {
+    return { enabled: cachedConfig.enabled, type: cachedConfig.type, value: cachedConfig.value };
+  }
+
+  const res = await paymentApi.getPlatformFee(0);
+  if (!res.data?.success) {
+    throw new Error('Platform fee config request did not succeed');
+  }
+  cachedConfig = {
+    enabled: Boolean(res.data.enabled),
+    type: res.data.type || 'fixed',
+    value: Number(res.data.value || 0),
+    platformFee: Number(res.data.platformFee || 0),
+  };
+  lastFetchTime = now;
+  return { enabled: cachedConfig.enabled, type: cachedConfig.type, value: cachedConfig.value };
+}
+
+// Live platform commission config (PLATFORM_COMMISSION_TYPE / PLATFORM_COMMISSION_VALUE
+// read from payment-service), for display purposes (e.g. Seller/Store Settings).
+// Shares the same 60s cache as fetchPlatformFee/usePlatformFee above.
+export function useCommissionConfig(): CommissionConfigState {
+  const [state, setState] = useState<CommissionConfigState>({
+    loading: true,
+    error: false,
+    enabled: true,
+    type: null,
+    value: null,
+  });
+
+  useEffect(() => {
+    let mounted = true;
+    loadCommissionConfig()
+      .then(cfg => {
+        if (mounted) setState({ loading: false, error: false, ...cfg });
+      })
+      .catch(() => {
+        if (mounted) setState(s => ({ ...s, loading: false, error: true }));
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  return state;
+}

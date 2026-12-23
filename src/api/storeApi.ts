@@ -16,6 +16,10 @@ export const storeApi = {
       transformRequest: (data) => data,
     }),
 
+  // Categories the owner unchecked on the Categories screen (hidden from their product pickers)
+  updateHiddenCategories: (hiddenCategories: string[], enabledCategories?: string[]) =>
+    gatewayClient.patch('/api/stores/me/hidden-categories', { hiddenCategories, enabledCategories }),
+
   getAll: () => gatewayClient.get('/api/stores'),
 
   getByIds: (ids: string[]) => gatewayClient.post('/api/stores/batch', { ids }),

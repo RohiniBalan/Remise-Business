@@ -7,6 +7,7 @@ import { storeProductApi } from '../api/storeProductApi';
 import { useAuth } from './AuthContext';
 import { isValidPlacedOrder } from '../utils/orderValidation';
 import { registerProducts } from '../i18n';
+import { setHiddenCategories } from '../utils/hiddenCategories';
 
 // Ported from client/app/store/dashboard/page.tsx's loadData() — same
 // sequence (load own store scoped by ownerId -> self-heal role if still
@@ -141,6 +142,7 @@ export function StoreDashboardProvider({ children }: { children: React.ReactNode
         s = storeRes.data.data;
         if (!s) throw Object.assign(new Error('no store'), { status: 404 });
         setStore(s);
+        setHiddenCategories(s?.hiddenCategories, s?.enabledCategories);
       } catch (err: any) {
         const status = err?.response?.status;
         if (status === 404) {

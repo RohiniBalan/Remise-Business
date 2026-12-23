@@ -1,40 +1,26 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
 } from 'react-native';
 import {
-  User,
   SlidersHorizontal,
-  Shield,
   Bell,
   Save,
   CheckCircle,
-  AlertCircle,
-  Lock,
-  Eye,
-  EyeOff,
-  LogOut,
 } from 'lucide-react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage, SUPPORTED_LANGUAGES } from '../../i18n';
-import { authApi } from '../../api/authApi';
 import {
   CustomerColors,
   Spacing,
   FontSizes,
   BorderRadius,
 } from '../../styles/theme';
-import {
-  normalizeAuthErrorMessage,
-  validatePasswordChangeForm,
-} from '../../utils/authValidation';
 
 // Ported from client/app/settings/page.tsx — same 4 tabs, in the same
 // order, with the same "which tabs are real vs. client-only stub" split:
@@ -48,28 +34,31 @@ type Tab = 'account' | 'preferences' | 'security' | 'notifications';
 
 export default function SettingsScreen() {
   const navigation = useNavigation<any>();
-  const { logout } = useAuth();
   const { isDark } = useTheme();
   const { t } = useLanguage();
   const styles = useMemo(() => getStyles(isDark), [isDark]);
   const route = useRoute<any>();
-  const [activeTab, setActiveTab] = useState<Tab>(route.params?.initialTab || 'account');
+  const requestedTab = route.params?.initialTab;
+  const [activeTab, setActiveTab] = useState<Tab>(
+    requestedTab === 'preferences' || requestedTab === 'notifications' ? requestedTab : 'preferences',
+  );
+  // Opened from a Profile row (Preferences / Notifications): show only that section
+  const singleSection = !!route.params?.single;
+
+  // Account details now live on the Profile page
+  useEffect(() => {
+    if (requestedTab === 'account') navigation.replace?.('Profile');
+  }, [requestedTab, navigation]);
 
   const tabs = useMemo<{
     id: Tab;
     label: string;
     icon: (color: string) => React.ReactNode;
   }[]>(() => [
-    { id: 'account', label: t('profile.accountTab') || 'Account', icon: c => <User size={15} color={c} /> },
     {
       id: 'preferences',
       label: t('profile.preferencesTab') || 'Preferences',
       icon: c => <SlidersHorizontal size={15} color={c} />,
-    },
-    {
-      id: 'security',
-      label: t('profile.securityTab') || 'Security',
-      icon: c => <Shield size={15} color={c} />,
     },
     {
       id: 'notifications',
@@ -78,22 +67,15 @@ export default function SettingsScreen() {
     },
   ], [t]);
 
-  const handleSignOut = async () => {
-    await logout();
-    try {
-      let rootNav: any = navigation;
-      while (rootNav?.getParent && rootNav.getParent()) {
-        rootNav = rootNav.getParent();
-      }
-      rootNav?.reset?.({
-        index: 0,
-        routes: [{ name: 'RoleGate' }],
-      });
-    } catch {}
-  };
+  useEffect(() => {
+    if (!singleSection) return;
+    const label = tabs.find(tab => tab.id === activeTab)?.label;
+    if (label) navigation.setOptions({ title: label });
+  }, [singleSection, activeTab, tabs, navigation]);
 
   return (
     <View style={styles.container}>
+      {!singleSection && (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -125,6 +107,7 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+      )}
 
       <ScrollView
         style={styles.content}
@@ -133,109 +116,10 @@ export default function SettingsScreen() {
           paddingBottom: Spacing.xxl,
         }}
       >
-        {activeTab === 'account' && <AccountTab />}
         {activeTab === 'preferences' && <PreferencesTab />}
-        {activeTab === 'security' && <SecurityTab />}
         {activeTab === 'notifications' && <NotificationsTab />}
 
-        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
-          <LogOut size={16} color={CustomerColors.primary} />
-          <Text style={styles.signOutText}>{t('profile.signOutBtn') || 'Sign Out'}</Text>
-        </TouchableOpacity>
       </ScrollView>
-    </View>
-  );
-}
-
-function AccountTab() {
-  const { user, updateUser } = useAuth();
-  const { isDark } = useTheme();
-  const { t } = useLanguage();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  const [fullname, setFullname] = useState(user?.fullname ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [mobilenumber, setMobilenumber] = useState(user?.mobilenumber ?? '');
-  const [dirty, setDirty] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const isVerified = user?.isEmailVerified !== false;
-  const initials = (fullname || 'U')
-    .split(' ')
-    .map(p => p[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-
-  const save = async () => {
-    await updateUser({ fullname, email, mobilenumber });
-    setDirty(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  return (
-    <View>
-      <View style={styles.avatarRow}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials}</Text>
-        </View>
-        <View>
-          <Text style={styles.avatarName}>{fullname || t('profile.fullNameLabel')}</Text>
-          <Text style={styles.avatarEmail}>{email}</Text>
-          {isVerified ? (
-            <View style={styles.verifiedPill}>
-              <CheckCircle size={10} color={CustomerColors.success} />
-              <Text style={styles.verifiedPillText}>{t('profile.verifiedBadge')}</Text>
-            </View>
-          ) : (
-            <TouchableOpacity style={styles.unverifiedPill}>
-              <AlertCircle size={10} color={CustomerColors.warning} />
-              <Text style={styles.unverifiedPillText}>{t('profile.verifyEmailPrompt')}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
-
-      <Field
-        label={t('profile.fullNameLabel')}
-        value={fullname}
-        onChangeText={v => {
-          setFullname(v);
-          setDirty(true);
-        }}
-      />
-      <Field
-        label={t('profile.emailLabel')}
-        value={email}
-        onChangeText={v => {
-          setEmail(v);
-          setDirty(true);
-        }}
-        keyboardType="email-address"
-      />
-      <Field
-        label={t('profile.mobileNumberLabel')}
-        value={mobilenumber}
-        onChangeText={v => {
-          setMobilenumber(v);
-          setDirty(true);
-        }}
-        keyboardType="phone-pad"
-      />
-
-      <TouchableOpacity
-        style={[styles.saveBtn, !dirty && styles.saveBtnDisabled]}
-        onPress={save}
-        disabled={!dirty}
-      >
-        {saved ? (
-          <CheckCircle size={15} color="#fff" />
-        ) : (
-          <Save size={15} color="#fff" />
-        )}
-        <Text style={styles.saveBtnText}>
-          {saved ? (t('store.savedSuccessBadge') || 'Saved!') : (t('profile.saveChangesBtn') || 'Save Changes')}
-        </Text>
-      </TouchableOpacity>
     </View>
   );
 }
@@ -329,105 +213,6 @@ function PreferencesTab() {
   );
 }
 
-function SecurityTab() {
-  const { isDark } = useTheme();
-  const { t } = useLanguage();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  const [current, setCurrent] = useState('');
-  const [newPass, setNewPass] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [error, setError] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [success, setSuccess] = useState(false);
-
-  const handleChange = async () => {
-    setError('');
-    setSuccess(false);
-    const errors = validatePasswordChangeForm({
-      currentPassword: current,
-      newPassword: newPass,
-      confirmPassword: confirm,
-    });
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
-    try {
-      await authApi.changePassword(current, newPass);
-      setSuccess(true);
-      setCurrent('');
-      setNewPass('');
-      setConfirm('');
-      setFieldErrors({});
-    } catch (err: any) {
-      setError(
-        normalizeAuthErrorMessage(err.response?.data?.message || err.message) ||
-          'Failed to update password.',
-      );
-    }
-  };
-
-  return (
-    <View>
-      <View style={styles.infoBanner}>
-        <Shield size={16} color={isDark ? '#5EEAD4' : CustomerColors.teal700} />
-        <Text style={styles.infoBannerText}>
-          {t('settings.securityBanner')}
-        </Text>
-      </View>
-
-      <PasswordField
-        label={t('profile.currentPasswordLabel')}
-        value={current}
-        onChangeText={value => {
-          setCurrent(value);
-          setFieldErrors(prev => ({ ...prev, currentPassword: '' }));
-        }}
-        show={showPass}
-        onToggleShow={() => setShowPass(v => !v)}
-      />
-      <PasswordField
-        label={t('profile.newPasswordLabel')}
-        value={newPass}
-        onChangeText={value => {
-          setNewPass(value);
-          setFieldErrors(prev => ({ ...prev, newPassword: '' }));
-        }}
-        show={showPass}
-        onToggleShow={() => setShowPass(v => !v)}
-      />
-      <PasswordField
-        label={t('profile.confirmPasswordLabel')}
-        value={confirm}
-        onChangeText={value => {
-          setConfirm(value);
-          setFieldErrors(prev => ({ ...prev, confirmPassword: '' }));
-        }}
-        show={showPass}
-        onToggleShow={() => setShowPass(v => !v)}
-      />
-
-      {fieldErrors.currentPassword ? (
-        <Text style={styles.fieldError}>{fieldErrors.currentPassword}</Text>
-      ) : null}
-      {fieldErrors.newPassword ? (
-        <Text style={styles.fieldError}>{fieldErrors.newPassword}</Text>
-      ) : null}
-      {fieldErrors.confirmPassword ? (
-        <Text style={styles.fieldError}>{fieldErrors.confirmPassword}</Text>
-      ) : null}
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      {success ? (
-        <Text style={styles.successText}>{t('store.savedSuccessBadge')}</Text>
-      ) : null}
-
-      <TouchableOpacity style={styles.saveBtn} onPress={handleChange}>
-        <Lock size={15} color="#fff" />
-        <Text style={styles.saveBtnText}>{t('profile.updatePasswordBtn')}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
 function NotificationsTab() {
   const { isDark } = useTheme();
   const { t } = useLanguage();
@@ -510,62 +295,6 @@ function NotificationsTab() {
   );
 }
 
-function Field({
-  label,
-  ...inputProps
-}: { label: string } & React.ComponentProps<typeof TextInput>) {
-  const { isDark } = useTheme();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  return (
-    <View style={{ marginBottom: Spacing.md }}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        style={styles.input}
-        placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
-        {...inputProps}
-      />
-    </View>
-  );
-}
-
-function PasswordField({
-  label,
-  value,
-  onChangeText,
-  show,
-  onToggleShow,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (v: string) => void;
-  show: boolean;
-  onToggleShow: () => void;
-}) {
-  const { isDark } = useTheme();
-  const styles = useMemo(() => getStyles(isDark), [isDark]);
-  return (
-    <View style={{ marginBottom: Spacing.md }}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.passwordRow}>
-        <TextInput
-          style={[styles.input, { flex: 1 }]}
-          placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
-          value={value}
-          onChangeText={onChangeText}
-          secureTextEntry={!show}
-        />
-        <TouchableOpacity style={styles.eyeBtn} onPress={onToggleShow}>
-          {show ? (
-            <EyeOff size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
-          ) : (
-            <Eye size={16} color={isDark ? '#9CA3AF' : CustomerColors.textSecondary} />
-          )}
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-}
-
 function ToggleRow({
   label,
   desc,
@@ -601,7 +330,7 @@ const getStyles = (isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: isDark ? '#0a0f1d' : CustomerColors.bg,
+      backgroundColor: 'transparent',
     },
     tabBar: {
       backgroundColor: isDark ? '#111827' : CustomerColors.white,

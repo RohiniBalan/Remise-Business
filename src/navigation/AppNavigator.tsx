@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ActivityIndicator, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { ShieldAlert } from 'lucide-react-native';
 import RemiseLoading from '../components/common/RemiseLoading';
+import { BusinessBackgroundLayout } from '../components/navigation/BusinessAmbientBackground';
 import { setNotificationNavigationRef } from '../services/fcmService';
 
 import { useAuth } from '../context/AuthContext';
@@ -252,9 +253,18 @@ export default function AppNavigator() {
         <RootStack.Screen
           name="StoreRegister"
           component={StoreRegisterScreen}
+          layout={({ children }) => (
+            <BusinessBackgroundLayout isDark={false}>
+              {children}
+            </BusinessBackgroundLayout>
+          )}
           options={{
             headerShown: true,
             title: 'Register Store',
+            contentStyle: { backgroundColor: 'transparent' },
+            headerStyle: { backgroundColor: '#FFFFFF' },
+            headerTintColor: CustomerColors.black,
+            headerTitleStyle: { color: CustomerColors.black, fontWeight: '700' },
           }}
         />
         <RootStack.Screen
